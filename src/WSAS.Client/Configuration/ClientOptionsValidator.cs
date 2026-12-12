@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using WSAS.Client.IO;
 
@@ -14,7 +15,7 @@ internal static class ClientOptionsValidator
         int chunkBytes,
         int? seed,
         int timeoutSeconds,
-        out ClientOptions? options,
+        [MaybeNullWhen(false)] out ClientOptions options,
         out IReadOnlyList<string> errors,
         IClientFileSystem? fileSystem = null)
     {
@@ -31,7 +32,7 @@ internal static class ClientOptionsValidator
 
         if (errorList.Count > 0 || endpointUri is null || apiKey is null || apiKeyHeader is null)
         {
-            options = null;
+            options = null!;
             errors = errorList;
             return false;
         }
@@ -123,7 +124,7 @@ internal static class ClientOptionsValidator
 
         if (!MeasurementCountParser.TryParse(rawMeasurements, out long resolved, out string? parseError))
         {
-            errors.Add(parseError!);
+            errors.Add(parseError);
             return 0;
         }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace WSAS.Client.Data;
@@ -8,10 +9,10 @@ internal static class BakedStationsLoader
     public const int MinStationUtf8Bytes = 1;
     public const int MaxStationUtf8Bytes = 100;
 
-    public static bool TryLoad(out string[] stations, out string? errorMessage)
+    public static bool TryLoad(out string[] stations, [MaybeNullWhen(true)] out string errorMessage)
     {
         stations = [];
-        errorMessage = null;
+        errorMessage = null!;
 
         using Stream? stream = typeof(BakedStationsLoader).Assembly.GetManifestResourceStream(EmbeddedResourceName);
         if (stream is null)

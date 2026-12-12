@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using WSAS.Client.Cli;
 using WSAS.Client.IO;
 
@@ -7,19 +8,21 @@ internal static class ClientOptionsResolver
 {
     public static bool TryResolve(
         ClientCliInput cliInput,
-        out ClientOptions? options,
+        [MaybeNullWhen(false)] out ClientOptions options,
         out IReadOnlyList<string> errors,
         IClientFileSystem? fileSystem = null)
     {
         ClientConfigFileDto? fileConfig = null;
         if (cliInput.ConfigPath is not null)
         {
-            if (!ClientConfigLoader.TryLoad(cliInput.ConfigPath, out fileConfig, out string? loadError, fileSystem))
+            if (!ClientConfigLoader.TryLoad(cliInput.ConfigPath, out ClientConfigFileDto? loadedConfig, out string? loadError, fileSystem))
             {
-                options = null;
-                errors = [loadError!];
+                options = null!;
+                errors = [loadError];
                 return false;
             }
+
+            fileConfig = loadedConfig;
         }
 
         string? url = cliInput.Url ?? fileConfig?.Url;

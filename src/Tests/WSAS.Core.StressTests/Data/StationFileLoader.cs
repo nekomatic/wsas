@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace WSAS.Core.StressTests.Data;
@@ -15,10 +16,10 @@ internal static class StationFileLoader
     /// </summary>
     public static bool TryLoadBakedInPreEncodedPrefixes(
         out byte[][] encodedPrefixes,
-        out string? errorMessage)
+        [MaybeNullWhen(true)] out string errorMessage)
     {
         encodedPrefixes = [];
-        errorMessage = null;
+        errorMessage = null!;
 
         using Stream? stream = typeof(StationFileLoader).Assembly
             .GetManifestResourceStream(EmbeddedStationsResourceName);
@@ -40,10 +41,10 @@ internal static class StationFileLoader
     public static bool TryLoadPreEncodedPrefixes(
         string filePath,
         out byte[][] encodedPrefixes,
-        out string? errorMessage)
+        [MaybeNullWhen(true)] out string errorMessage)
     {
         encodedPrefixes = [];
-        errorMessage = null;
+        errorMessage = null!;
 
         if (!File.Exists(filePath))
         {
@@ -95,10 +96,10 @@ internal static class StationFileLoader
         IEnumerable<string> rawLines,
         string sourceLabel,
         out byte[][] encodedPrefixes,
-        out string? errorMessage)
+        [MaybeNullWhen(true)] out string errorMessage)
     {
         encodedPrefixes = [];
-        errorMessage = null;
+        errorMessage = null!;
 
         List<byte[]> prefixes = [];
         int lineNumber = 0;

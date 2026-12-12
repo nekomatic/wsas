@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace WSAS.Client.Cli;
@@ -68,7 +69,7 @@ internal static class ClientCliParser
             if (!TryConsumeValue(args, ref i, name, inlineValue, errors, out string? rawValue))
                 continue;
 
-            input = ApplyOption(input, kind, name, rawValue!, errors);
+            input = ApplyOption(input, kind, name, rawValue, errors);
         }
 
         return new ClientCliParseResult(showHelp, showVersion, input, errors);
@@ -131,7 +132,7 @@ internal static class ClientCliParser
         string optionName,
         string? inlineValue,
         List<string> errors,
-        out string? value)
+        [MaybeNullWhen(false)] out string value)
     {
         if (inlineValue is not null)
         {
@@ -142,7 +143,7 @@ internal static class ClientCliParser
         if (index + 1 >= args.Length)
         {
             errors.Add($"Missing value for option '{optionName}'.");
-            value = null;
+            value = null!;
             return false;
         }
 

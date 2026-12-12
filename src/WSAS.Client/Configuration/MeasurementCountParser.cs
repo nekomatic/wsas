@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace WSAS.Client.Configuration;
@@ -7,7 +8,10 @@ internal static class MeasurementCountParser
     private const long Thousand = 1_000L;
     private const long Million = 1_000_000L;
 
-    public static bool TryParse(string? rawValue, out long resolvedCount, out string? error)
+    public static bool TryParse(
+        string? rawValue,
+        out long resolvedCount,
+        [MaybeNullWhen(true)] out string error)
     {
         resolvedCount = 0;
 
@@ -47,7 +51,7 @@ internal static class MeasurementCountParser
         try
         {
             resolvedCount = checked(baseValue * multiplier);
-            error = null;
+            error = null!;
             return true;
         }
         catch (OverflowException)

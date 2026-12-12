@@ -8,11 +8,20 @@ namespace WSAS.Common.Primitives;
 /// Safe for both cross-project boundaries and high-throughput inner loops.
 /// </summary>
 /// <remarks>
+/// <para>
 /// <typeparamref name="TErr"/> and <typeparamref name="TVal"/> must be distinct, non-nullable types that are not
 /// cross-assignable (neither assignable to nor from each other) so error and success payloads remain unambiguous.
-/// Always construct instances via <see cref="Ok"/> or <see cref="Err"/> rather than <see langword="default"/>
-/// (whose zero-initialized state evaluates as <c>Err(default(TErr))</c>). These type-pair rules are documented
-/// by contract rather than enforced at runtime to keep hot-path operations zero-overhead.
+/// These type-pair rules are documented by contract rather than enforced at runtime to keep hot-path operations zero-overhead.
+/// </para>
+/// <para>
+/// <b>Not <see langword="default"/>-safe:</b> Because this is a value type, <see langword="default"/>
+/// (<c>default(Result&lt;TErr, TVal&gt;)</c>, <c>new Result&lt;TErr, TVal&gt;()</c>, or uninitialized fields/array elements)
+/// bypasses <see cref="Ok"/> and <see cref="Err"/> and zero-initializes the union as <c>Err(default(TErr)!)</c>.
+/// Observing a <see langword="default"/> instance violates the <see langword="notnull"/> constraint on <typeparamref name="TErr"/>
+/// and can surface <see langword="null"/> or zeroed fields through <see cref="TryGetError"/>, <see cref="Match{TOut}"/>,
+/// <see cref="Match(Action{TVal}, Action{TErr})"/>, <see cref="MapErr{TOutErr}"/>, and <see cref="BindErr{TOutErr}"/>.
+/// Always construct instances via <see cref="Ok"/> or <see cref="Err"/>.
+/// </para>
 /// </remarks>
 /// <typeparam name="TErr">
 /// Non-nullable error payload type. Must differ from and not be assignable to or from <typeparamref name="TVal"/>.

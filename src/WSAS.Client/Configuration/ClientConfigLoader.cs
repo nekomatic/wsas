@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using WSAS.Client.IO;
 
@@ -13,11 +14,11 @@ internal static class ClientConfigLoader
 
     public static bool TryLoad(
         string configPath,
-        out ClientConfigFileDto? dto,
-        out string? error,
+        [MaybeNullWhen(false)] out ClientConfigFileDto dto,
+        [MaybeNullWhen(true)] out string error,
         IClientFileSystem? fileSystem = null)
     {
-        dto = null;
+        dto = null!;
 
         if (string.IsNullOrWhiteSpace(configPath))
         {
@@ -48,14 +49,15 @@ internal static class ClientConfigLoader
 
         try
         {
-            dto = JsonSerializer.Deserialize(jsonSpan, ClientConfigJsonContext.Default.ClientConfigFileDto);
-            if (dto is null)
+            ClientConfigFileDto? deserialized = JsonSerializer.Deserialize(jsonSpan, ClientConfigJsonContext.Default.ClientConfigFileDto);
+            if (deserialized is null)
             {
                 error = $"Configuration file '{configPath}' deserialized to null.";
                 return false;
             }
 
-            error = null;
+            dto = deserialized;
+            error = null!;
             return true;
         }
         catch (JsonException ex)
@@ -70,7 +72,10 @@ internal static class ClientConfigLoader
             ? utf8Bytes[3..]
             : utf8Bytes;
 
-    private static bool HasObjectRootToken(ReadOnlySpan<byte> jsonSpan, string configPath, out string? error)
+    private static bool HasObjectRootToken(
+        ReadOnlySpan<byte> jsonSpan,
+        string configPath,
+        [MaybeNullWhen(true)] out string error)
     {
         try
         {
@@ -81,7 +86,7 @@ internal static class ClientConfigLoader
                 return false;
             }
 
-            error = null;
+            error = null!;
             return true;
         }
         catch (JsonException ex)

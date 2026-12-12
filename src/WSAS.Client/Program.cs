@@ -41,7 +41,7 @@ internal static class Program
 
         using var shutdown = new GracefulShutdownScope(Console.Error);
         int exitCode = await WeatherClientRunner
-            .RunAsync(options!, Console.Out, Console.Error, shutdown.Token)
+            .RunAsync(options, Console.Out, Console.Error, shutdown.Token)
             .ConfigureAwait(false);
 
         return shutdown.IsCancellationRequested ? ExitCodes.Canceled : exitCode;

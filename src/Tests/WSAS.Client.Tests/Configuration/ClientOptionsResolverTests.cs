@@ -98,7 +98,8 @@ public sealed class ClientOptionsResolverTests
 
         bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: configPath), out ClientOptions? options, out _, _fs);
         Assert.IsTrue(ok);
-        Assert.AreEqual(1_000_000_000L, options!.Measurements);
+        Assert.IsNotNull(options);
+        Assert.AreEqual(1_000_000_000L, options.Measurements);
 
         bool shorthandMaxOk = ClientOptionsResolver.TryResolve(
             new ClientCliInput(ConfigPath: configPath, Measurements: "1000m"),
@@ -106,7 +107,8 @@ public sealed class ClientOptionsResolverTests
             out _,
             _fs);
         Assert.IsTrue(shorthandMaxOk);
-        Assert.AreEqual(1_000_000_000L, shorthandOptions!.Measurements);
+        Assert.IsNotNull(shorthandOptions);
+        Assert.AreEqual(1_000_000_000L, shorthandOptions.Measurements);
     }
 
     [TestMethod(DisplayName = "Rejects missing, malformed, non-object, unknown-property, and wrong-type JSON config files.")]
