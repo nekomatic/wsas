@@ -81,16 +81,16 @@ internal sealed class CustomHashNormalizer : IStationNameNormalizer
     }
 
     public Result<AggregationError, Unit> ValidateByteLength(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
-        => StationNameAlgorithms.ValidateByteLength(utf8Name, lineNumber);
+        => StationName.ValidateByteLength(utf8Name, lineNumber);
 
     public Result<AggregationError, int> TryFoldToUtf8(ReadOnlySpan<byte> utf8Name, Span<byte> destination, long lineNumber = 0)
-        => StationNameAlgorithms.TryFoldToUtf8(utf8Name, destination, lineNumber);
+        => StationName.TryFoldToUtf8(utf8Name, destination, lineNumber);
 
     public ulong ComputeHash(ReadOnlySpan<byte> foldedUtf8, ulong seed)
         => _hashSelector(foldedUtf8.ToArray(), seed);
 
     public Result<AggregationError, string> TryToCamelCase(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
-        => StationNameAlgorithms.TryToCamelCase(utf8Name, lineNumber);
+        => StationName.TryToCamelCase(utf8Name, lineNumber);
 }
 
 internal sealed class TrackingStationAccumulator : IStationAccumulator

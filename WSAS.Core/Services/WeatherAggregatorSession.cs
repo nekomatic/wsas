@@ -93,7 +93,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
             var consumer = new SessionLineConsumer(_parser, _accumulator!);
 
-            if (!JsonlFramingAlgorithms.ProcessChunk(
+            if (!JsonlFraming.ProcessChunk(
                     utf8Chunk,
                     isCompleted,
                     _options.MaxLineBytes,
@@ -380,9 +380,9 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                     ref readonly StationAggregateEntry entry = ref _entries[_index];
                     return new StationAggregateResult(
                         entry.StationName,
-                        TemperatureMath.TenthsToDecimal(entry.MinTenths),
-                        TemperatureMath.TenthsToDecimal(entry.MeanTenths),
-                        TemperatureMath.TenthsToDecimal(entry.MaxTenths));
+                        Measurments.TenthsToDecimal(entry.MinTenths),
+                        Measurments.TenthsToDecimal(entry.MeanTenths),
+                        Measurments.TenthsToDecimal(entry.MaxTenths));
                 }
             }
 

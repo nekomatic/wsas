@@ -4,7 +4,7 @@ using WSAS.Core.Models;
 
 namespace WSAS.Core.Algorithms;
 
-internal static class StationHashTableAlgorithms
+internal static class StationHashTable
 {
     private const int MaxBucketCount = 1 << 30;
 

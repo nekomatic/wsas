@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\..\stations.txt" LogicalName="WSAS.Core.StressTests.Data.stations.txt" />
+    <EmbeddedResource Include="..\..\Resources\stations.txt" Link="Data\stations.txt" LogicalName="WSAS.Core.StressTests.Data.stations.txt" />
   </ItemGroup>
 
   <ItemGroup>

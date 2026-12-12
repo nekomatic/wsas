@@ -6,7 +6,7 @@ using WSAS.Common.Primitives;
 
 namespace WSAS.Core.Algorithms;
 
-internal static class StationNameAlgorithms
+internal static class StationName
 {
     public const int MinByteLength = 1;
     public const int MaxByteLength = 100;

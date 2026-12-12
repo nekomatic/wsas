@@ -99,28 +99,28 @@ internal sealed class JsonlResultWriter : IJsonlResultWriter
 
     private static bool TryWriteSingleLine(Utf8JsonWriter writer, PipeWriter output, in StationAggregateEntry aggregate)
     {
-        Span<byte> numberBuffer = stackalloc byte[TemperatureMath.MaxFormattedByteLength];
+        Span<byte> numberBuffer = stackalloc byte[Measurments.MaxFormattedByteLength];
 
         writer.Reset(output);
         writer.WriteStartObject();
         writer.WriteString("stationName"u8, aggregate.StationName);
 
         writer.WritePropertyName("min"u8);
-        if (!TemperatureMath.TryFormatTenths(aggregate.MinTenths, numberBuffer, out int minLen))
+        if (!Measurments.TryFormatTenths(aggregate.MinTenths, numberBuffer, out int minLen))
         {
             return false;
         }
         writer.WriteRawValue(numberBuffer[..minLen], skipInputValidation: true);
 
         writer.WritePropertyName("mean"u8);
-        if (!TemperatureMath.TryFormatTenths(aggregate.MeanTenths, numberBuffer, out int meanLen))
+        if (!Measurments.TryFormatTenths(aggregate.MeanTenths, numberBuffer, out int meanLen))
         {
             return false;
         }
         writer.WriteRawValue(numberBuffer[..meanLen], skipInputValidation: true);
 
         writer.WritePropertyName("max"u8);
-        if (!TemperatureMath.TryFormatTenths(aggregate.MaxTenths, numberBuffer, out int maxLen))
+        if (!Measurments.TryFormatTenths(aggregate.MaxTenths, numberBuffer, out int maxLen))
         {
             return false;
         }

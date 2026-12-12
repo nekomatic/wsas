@@ -7,7 +7,7 @@ using WSAS.Tests.Core.TestData;
 namespace WSAS.Tests.Core.Algorithms;
 
 [TestClass]
-public sealed class StationNameAlgorithmsTests
+public sealed class StationNameTests
 {
     [TestMethod(DisplayName = "Normalizes specification examples and all baked-in station fixture variants to Camel Case accurately.")]
     public void TryToCamelCase_AllStationFixtureVariants_MatchExpectedCamelCase()
@@ -17,7 +17,7 @@ public sealed class StationNameAlgorithmsTests
             foreach (string variant in group.Variants)
             {
                 byte[] utf8 = Encoding.UTF8.GetBytes(variant);
-                Result<AggregationError, string> result = StationNameAlgorithms.TryToCamelCase(utf8, 42);
+                Result<AggregationError, string> result = StationName.TryToCamelCase(utf8, 42);
 
                 Assert.IsTrue(result.TryGetValue(out string? actual), $"Variant '{variant}' failed.");
                 Assert.AreEqual(group.ExpectedCamelCase, actual, $"Variant '{variant}' produced unexpected Camel Case.");
@@ -29,7 +29,7 @@ public sealed class StationNameAlgorithmsTests
     public void TryFoldToUtf8AndComputeHash_AllStationVariants_FoldIdentically()
     {
         const ulong seed = 0x1234_5678_9ABC_DEF0UL;
-        Span<byte> foldedBuffer = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
+        Span<byte> foldedBuffer = stackalloc byte[StationName.MaxFoldedByteBufferSize];
 
         foreach (StationFixtureGroup group in StationFixtures.AllGroups)
         {
@@ -39,12 +39,12 @@ public sealed class StationNameAlgorithmsTests
             foreach (string variant in group.Variants)
             {
                 byte[] utf8 = Encoding.UTF8.GetBytes(variant);
-                Result<AggregationError, int> foldResult = StationNameAlgorithms.TryFoldToUtf8(utf8, foldedBuffer, 1);
+                Result<AggregationError, int> foldResult = StationName.TryFoldToUtf8(utf8, foldedBuffer, 1);
                 Assert.IsTrue(foldResult.TryGetValue(out int foldedLen), $"Folding '{variant}' failed.");
 
                 ReadOnlySpan<byte> foldedSpan = foldedBuffer[..foldedLen];
                 string foldedText = Encoding.UTF8.GetString(foldedSpan);
-                ulong hash = StationNameAlgorithms.ComputeHash(foldedSpan, seed);
+                ulong hash = StationName.ComputeHash(foldedSpan, seed);
 
                 if (baselineFolded is null)
                 {
@@ -65,9 +65,9 @@ public sealed class StationNameAlgorithmsTests
     {
         byte[] key = Encoding.UTF8.GetBytes("st. john's");
 
-        ulong h1 = StationNameAlgorithms.ComputeHash(key, 11UL);
-        ulong h2 = StationNameAlgorithms.ComputeHash(key, 11UL);
-        ulong h3 = StationNameAlgorithms.ComputeHash(key, 22UL);
+        ulong h1 = StationName.ComputeHash(key, 11UL);
+        ulong h2 = StationName.ComputeHash(key, 11UL);
+        ulong h3 = StationName.ComputeHash(key, 22UL);
 
         Assert.AreEqual(h1, h2);
         Assert.AreNotEqual(h1, h3);
@@ -81,7 +81,7 @@ public sealed class StationNameAlgorithmsTests
     [DataRow("station-1a", "Station-1a")]
     public void TryToCamelCase_PunctuationAndApostrophes_FormatCorrectly(string input, string expected)
     {
-        Result<AggregationError, string> result = StationNameAlgorithms.TryToCamelCase(Encoding.UTF8.GetBytes(input));
+        Result<AggregationError, string> result = StationName.TryToCamelCase(Encoding.UTF8.GetBytes(input));
 
         Assert.IsTrue(result.TryGetValue(out string? actual));
         Assert.AreEqual(expected, actual);
@@ -99,10 +99,10 @@ public sealed class StationNameAlgorithmsTests
         string expectedFolded)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(input);
-        Span<byte> foldedBuffer = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
+        Span<byte> foldedBuffer = stackalloc byte[StationName.MaxFoldedByteBufferSize];
 
-        Result<AggregationError, string> camelResult = StationNameAlgorithms.TryToCamelCase(utf8, 3);
-        Result<AggregationError, int> foldResult = StationNameAlgorithms.TryFoldToUtf8(utf8, foldedBuffer, 3);
+        Result<AggregationError, string> camelResult = StationName.TryToCamelCase(utf8, 3);
+        Result<AggregationError, int> foldResult = StationName.TryFoldToUtf8(utf8, foldedBuffer, 3);
 
         Assert.IsTrue(camelResult.TryGetValue(out string? actualCamel));
         Assert.AreEqual(expectedCamelCase, actualCamel);
@@ -114,11 +114,11 @@ public sealed class StationNameAlgorithmsTests
     [TestMethod(DisplayName = "Treats distinct whitespace-only lengths as distinct folded keys.")]
     public void WhitespaceOnlyKeys_DistinctLengthsProduceDistinctFoldedBytes()
     {
-        Span<byte> buf1 = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
-        Span<byte> buf2 = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
+        Span<byte> buf1 = stackalloc byte[StationName.MaxFoldedByteBufferSize];
+        Span<byte> buf2 = stackalloc byte[StationName.MaxFoldedByteBufferSize];
 
-        Assert.IsTrue(StationNameAlgorithms.TryFoldToUtf8(" "u8, buf1).TryGetValue(out int len1));
-        Assert.IsTrue(StationNameAlgorithms.TryFoldToUtf8("  "u8, buf2).TryGetValue(out int len2));
+        Assert.IsTrue(StationName.TryFoldToUtf8(" "u8, buf1).TryGetValue(out int len1));
+        Assert.IsTrue(StationName.TryFoldToUtf8("  "u8, buf2).TryGetValue(out int len2));
 
         Assert.AreEqual(1, len1);
         Assert.AreEqual(2, len2);
@@ -128,7 +128,7 @@ public sealed class StationNameAlgorithmsTests
     [TestMethod(DisplayName = "Enforces exact 1..100 UTF-8 byte boundaries across validation, folding, and Camel Case normalization.")]
     public void ByteLengthBoundaries_EnforceOneToHundredUtf8Bytes()
     {
-        Span<byte> foldBuf = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
+        Span<byte> foldBuf = stackalloc byte[StationName.MaxFoldedByteBufferSize];
 
         byte[] empty = [];
         byte[] oneByte = "a"u8.ToArray();
@@ -144,29 +144,29 @@ public sealed class StationNameAlgorithmsTests
 
         foreach (byte[] invalid in new[] { empty, hundredOneAscii, hundredOneUtf8 })
         {
-            Assert.IsTrue(StationNameAlgorithms.ValidateByteLength(invalid, 19).TryGetError(out AggregationError lenErr));
+            Assert.IsTrue(StationName.ValidateByteLength(invalid, 19).TryGetError(out AggregationError lenErr));
             Assert.AreEqual(AggregationErrorCode.InvalidStationName, lenErr.Code);
             Assert.AreEqual(19L, lenErr.LineNumber);
 
-            Assert.IsTrue(StationNameAlgorithms.TryFoldToUtf8(invalid, foldBuf, 19).TryGetError(out AggregationError foldErr));
+            Assert.IsTrue(StationName.TryFoldToUtf8(invalid, foldBuf, 19).TryGetError(out AggregationError foldErr));
             Assert.AreEqual(AggregationErrorCode.InvalidStationName, foldErr.Code);
 
-            Assert.IsTrue(StationNameAlgorithms.TryToCamelCase(invalid, 19).TryGetError(out AggregationError camelErr));
+            Assert.IsTrue(StationName.TryToCamelCase(invalid, 19).TryGetError(out AggregationError camelErr));
             Assert.AreEqual(AggregationErrorCode.InvalidStationName, camelErr.Code);
         }
 
         foreach (byte[] valid in new[] { oneByte, hundredAscii, hundredUtf8 })
         {
-            Assert.IsTrue(StationNameAlgorithms.ValidateByteLength(valid).TryGetValue(out _));
-            Assert.IsTrue(StationNameAlgorithms.TryFoldToUtf8(valid, foldBuf).TryGetValue(out _));
-            Assert.IsTrue(StationNameAlgorithms.TryToCamelCase(valid).TryGetValue(out _));
+            Assert.IsTrue(StationName.ValidateByteLength(valid).TryGetValue(out _));
+            Assert.IsTrue(StationName.TryFoldToUtf8(valid, foldBuf).TryGetValue(out _));
+            Assert.IsTrue(StationName.TryToCamelCase(valid).TryGetValue(out _));
         }
     }
 
     [TestMethod(DisplayName = "Rejects malformed UTF-8 byte sequences with InvalidStationName when folding or normalizing.")]
     public void MalformedUtf8Sequences_ReturnInvalidStationName()
     {
-        Span<byte> foldBuf = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
+        Span<byte> foldBuf = stackalloc byte[StationName.MaxFoldedByteBufferSize];
         byte[][] invalidSequences =
         [
             [0xC3],              // Truncated 2-byte UTF-8 sequence
@@ -176,11 +176,11 @@ public sealed class StationNameAlgorithmsTests
 
         foreach (byte[] bad in invalidSequences)
         {
-            Assert.IsTrue(StationNameAlgorithms.TryFoldToUtf8(bad, foldBuf, 7).TryGetError(out AggregationError foldErr));
+            Assert.IsTrue(StationName.TryFoldToUtf8(bad, foldBuf, 7).TryGetError(out AggregationError foldErr));
             Assert.AreEqual(AggregationErrorCode.InvalidStationName, foldErr.Code);
             Assert.AreEqual(7L, foldErr.LineNumber);
 
-            Assert.IsTrue(StationNameAlgorithms.TryToCamelCase(bad, 7).TryGetError(out AggregationError camelErr));
+            Assert.IsTrue(StationName.TryToCamelCase(bad, 7).TryGetError(out AggregationError camelErr));
             Assert.AreEqual(AggregationErrorCode.InvalidStationName, camelErr.Code);
             Assert.AreEqual(7L, camelErr.LineNumber);
         }
@@ -191,10 +191,10 @@ public sealed class StationNameAlgorithmsTests
     {
         // U+10437 DESERET SMALL LETTER YEE -> uppercase U+1040F DESERET CAPITAL LETTER YEE (4 UTF-8 bytes, 2 UTF-16 chars).
         byte[] input = Encoding.UTF8.GetBytes("\U00010437\U00010437 \U0001040F");
-        Span<byte> foldBuf = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
+        Span<byte> foldBuf = stackalloc byte[StationName.MaxFoldedByteBufferSize];
 
-        Result<AggregationError, string> camelResult = StationNameAlgorithms.TryToCamelCase(input);
-        Result<AggregationError, int> foldResult = StationNameAlgorithms.TryFoldToUtf8(input, foldBuf);
+        Result<AggregationError, string> camelResult = StationName.TryToCamelCase(input);
+        Result<AggregationError, int> foldResult = StationName.TryFoldToUtf8(input, foldBuf);
 
         Assert.IsTrue(camelResult.TryGetValue(out string? camel));
         Assert.AreEqual("\U0001040F\U00010437 \U0001040F", camel);
@@ -208,7 +208,7 @@ public sealed class StationNameAlgorithmsTests
     {
         Span<byte> small = stackalloc byte[255];
 
-        Result<AggregationError, int> result = StationNameAlgorithms.TryFoldToUtf8("Hamburg"u8, small, 9);
+        Result<AggregationError, int> result = StationName.TryFoldToUtf8("Hamburg"u8, small, 9);
 
         Assert.IsTrue(result.TryGetError(out AggregationError err));
         Assert.AreEqual(AggregationErrorCode.UnexpectedFailure, err.Code);

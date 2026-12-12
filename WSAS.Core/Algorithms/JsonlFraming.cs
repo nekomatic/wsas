@@ -4,7 +4,7 @@ using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.Algorithms;
 
-internal static class JsonlFramingAlgorithms
+internal static class JsonlFraming
 {
     public const int StackCopyThreshold = 1_024;
 

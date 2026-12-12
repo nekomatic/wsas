@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace WSAS.Core.Algorithms;
 
-internal static class TemperatureMath
+internal static class Measurments
 {
     public const short MinValidTenths = -999;
     public const short MaxValidTenths = 999;

@@ -5,7 +5,7 @@ using WSAS.Core.Models;
 namespace WSAS.Tests.Core.Algorithms;
 
 [TestClass]
-public sealed class StationHashTableAlgorithmsTests
+public sealed class StationHashTableTests
 {
     [TestMethod(DisplayName = "Returns power-of-two initial bucket counts maintaining at most 50 percent starting load.")]
     [DataRow(1, 4)]
@@ -16,7 +16,7 @@ public sealed class StationHashTableAlgorithmsTests
     [DataRow(1024, 2048)]
     public void ComputeInitialBucketCount_ReturnsExpectedPowerOfTwo(int initialCapacity, int expectedBuckets)
     {
-        int actual = StationHashTableAlgorithms.ComputeInitialBucketCount(initialCapacity);
+        int actual = StationHashTable.ComputeInitialBucketCount(initialCapacity);
 
         Assert.AreEqual(expectedBuckets, actual);
         Assert.IsTrue(int.IsPow2(actual));
@@ -25,8 +25,8 @@ public sealed class StationHashTableAlgorithmsTests
     [TestMethod(DisplayName = "Triggers bucket growth strictly when nextSlotCount exceeds half of bucketCount.")]
     public void ShouldGrowBuckets_EnforcesHalfLoadThreshold()
     {
-        Assert.IsFalse(StationHashTableAlgorithms.ShouldGrowBuckets(4, 8));
-        Assert.IsTrue(StationHashTableAlgorithms.ShouldGrowBuckets(5, 8));
+        Assert.IsFalse(StationHashTable.ShouldGrowBuckets(4, 8));
+        Assert.IsTrue(StationHashTable.ShouldGrowBuckets(5, 8));
     }
 
     [TestMethod(DisplayName = "Wraps around bucketMask and resolves equal hashes by key bytes when finding a slot.")]
@@ -43,10 +43,10 @@ public sealed class StationHashTableAlgorithmsTests
         buckets[7] = 1; // slot 0 + 1
         buckets[0] = 2; // slot 1 + 1 (wrapped)
 
-        int matchFirst = StationHashTableAlgorithms.FindSlotIndex(buckets, slots, arena, 7, 0x1007UL, "alpha"u8);
-        int matchSecond = StationHashTableAlgorithms.FindSlotIndex(buckets, slots, arena, 7, 0x1007UL, "alphabeta"u8);
-        int missNextEmpty = StationHashTableAlgorithms.FindSlotIndex(buckets, slots, arena, 7, 0x1007UL, "gamma"u8);
-        int missDiffHashSameBucket = StationHashTableAlgorithms.FindSlotIndex(buckets, slots, arena, 7, 0x2007UL, "alpha"u8);
+        int matchFirst = StationHashTable.FindSlotIndex(buckets, slots, arena, 7, 0x1007UL, "alpha"u8);
+        int matchSecond = StationHashTable.FindSlotIndex(buckets, slots, arena, 7, 0x1007UL, "alphabeta"u8);
+        int missNextEmpty = StationHashTable.FindSlotIndex(buckets, slots, arena, 7, 0x1007UL, "gamma"u8);
+        int missDiffHashSameBucket = StationHashTable.FindSlotIndex(buckets, slots, arena, 7, 0x2007UL, "alpha"u8);
 
         Assert.AreEqual(0, matchFirst);
         Assert.AreEqual(1, matchSecond);
@@ -67,8 +67,8 @@ public sealed class StationHashTableAlgorithmsTests
             new(3UL, 3, 1, StationStats.Create(4))
         ];
 
-        int slotResult = StationHashTableAlgorithms.FindSlotIndex(fullBuckets, slots, arena, 3, 99UL, "z"u8);
-        int emptyResult = StationHashTableAlgorithms.FindEmptyBucketIndex(fullBuckets, 3, 99UL);
+        int slotResult = StationHashTable.FindSlotIndex(fullBuckets, slots, arena, 3, 99UL, "z"u8);
+        int emptyResult = StationHashTable.FindEmptyBucketIndex(fullBuckets, 3, 99UL);
 
         Assert.AreEqual(int.MinValue, slotResult);
         Assert.AreEqual(-1, emptyResult);
@@ -87,7 +87,7 @@ public sealed class StationHashTableAlgorithmsTests
         int[] newBuckets = new int[16];
         Array.Fill(newBuckets, 999);
 
-        StationHashTableAlgorithms.RehashBuckets(slots, 2, newBuckets, 15);
+        StationHashTable.RehashBuckets(slots, 2, newBuckets, 15);
 
         Assert.AreEqual(1, newBuckets[7]);
         Assert.AreEqual(2, newBuckets[15]);

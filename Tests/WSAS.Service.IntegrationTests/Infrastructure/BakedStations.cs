@@ -1,7 +1,7 @@
 namespace WSAS.Service.IntegrationTests.Infrastructure;
 
 /// <summary>
-/// Minimal baked-in subset of station variants from <c>stations.txt</c> used by integration tests.
+/// Minimal baked-in subset of station variants from <c>Resources/stations.txt</c> used by integration tests.
 /// </summary>
 internal static class BakedStations
 {

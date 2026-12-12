@@ -87,7 +87,7 @@ public sealed class StationAccumulatorTests
         Dictionary<string, StationAggregateEntry> map = entries.ToDictionary(e => e.StationName, StringComparer.Ordinal);
         for (int i = 0; i < distinctStations.Length; i++)
         {
-            Assert.IsTrue(StationNameAlgorithms.TryToCamelCase(Encoding.UTF8.GetBytes(distinctStations[i])).TryGetValue(out string? expectedName));
+            Assert.IsTrue(StationName.TryToCamelCase(Encoding.UTF8.GetBytes(distinctStations[i])).TryGetValue(out string? expectedName));
             StationAggregateEntry actual = map[expectedName];
             Assert.AreEqual((short)(i * 10), actual.MinTenths);
             Assert.AreEqual((short)(i * 10 + 1), actual.MeanTenths);
@@ -146,7 +146,7 @@ public sealed class StationAccumulatorTests
             Assert.IsTrue(accumulator.TryRecord(Encoding.UTF8.GetBytes(lower), t1).TryGetValue(out _));
             Assert.IsTrue(accumulator.TryRecord(Encoding.UTF8.GetBytes(upper), t2).TryGetValue(out _));
 
-            Assert.IsTrue(StationNameAlgorithms.TryToCamelCase(Encoding.UTF8.GetBytes(lower)).TryGetValue(out string? camel));
+            Assert.IsTrue(StationName.TryToCamelCase(Encoding.UTF8.GetBytes(lower)).TryGetValue(out string? camel));
             StationStats stats = StationStats.Create(t1);
             stats.Record(t2);
             expected[camel] = stats;

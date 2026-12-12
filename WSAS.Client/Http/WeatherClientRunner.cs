@@ -1,0 +1,91 @@
+using WSAS.Client.Cli;
+using WSAS.Client.Configuration;
+using WSAS.Client.Data;
+
+namespace WSAS.Client.Http;
+
+internal static class WeatherClientRunner
+{
+    public static async Task<int> RunAsync(
+        ClientOptions options,
+        TextWriter stdout,
+        TextWriter stderr,
+        CancellationToken cancellationToken,
+        HttpMessageHandler? messageHandler = null)
+    {
+        if (!BakedStationsLoader.TryLoad(out string[] stations, out string? stationError))
+        {
+            stderr.WriteLine(stationError);
+            return ExitCodes.RuntimeError;
+        }
+
+        ResponseTeeWriter? teeWriter = null;
+        try
+        {
+            teeWriter = ResponseTeeWriter.Open(options.OutputFilePath);
+
+            Random random = options.Seed.HasValue ? new Random(options.Seed.Value) : Random.Shared;
+            var generator = new RandomMeasurementStreamGenerator(stations, options.Measurements, random);
+
+            using HttpClient httpClient = CreateHttpClient(options.Timeout, messageHandler);
+            using var content = new JsonlStreamingHttpContent(generator, options.ChunkBytes);
+            using var request = new HttpRequestMessage(HttpMethod.Post, options.EndpointUri) { Content = content };
+            request.Headers.TryAddWithoutValidation(options.ApiKeyHeader, options.ApiKey);
+
+            using HttpResponseMessage response = await httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                string errorSummary = await ProblemDetailsFormatter
+                    .ReadAndFormatAsync(response, cancellationToken)
+                    .ConfigureAwait(false);
+                stderr.WriteLine(errorSummary);
+                return ExitCodes.RuntimeError;
+            }
+
+            await using Stream responseStream = await response.Content
+                .ReadAsStreamAsync(cancellationToken)
+                .ConfigureAwait(false);
+            await teeWriter.CopyResponseAsync(responseStream, stdout, cancellationToken).ConfigureAwait(false);
+
+            return ExitCodes.Success;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            stderr.WriteLine("Operation canceled.");
+            return ExitCodes.Canceled;
+        }
+        catch (OperationCanceledException)
+        {
+            stderr.WriteLine($"Request timed out after {options.Timeout.TotalSeconds:0.#}s.");
+            return ExitCodes.RuntimeError;
+        }
+        catch (HttpRequestException ex)
+        {
+            stderr.WriteLine($"HTTP transport error connecting to '{options.EndpointUri}': {ex.Message}");
+            return ExitCodes.RuntimeError;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            stderr.WriteLine($"I/O error writing output: {ex.Message}");
+            return ExitCodes.RuntimeError;
+        }
+        finally
+        {
+            if (teeWriter is not null)
+                await teeWriter.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static HttpClient CreateHttpClient(TimeSpan timeout, HttpMessageHandler? messageHandler)
+    {
+        HttpClient client = messageHandler is not null
+            ? new HttpClient(messageHandler, disposeHandler: false)
+            : new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }, disposeHandler: true);
+
+        client.Timeout = timeout;
+        return client;
+    }
+}

@@ -7,7 +7,7 @@ internal sealed record StationFixtureGroup(string ExpectedCamelCase, string[] Va
 
 internal static class StationFixtures
 {
-    // Representative baked-in subset (24 groups x 6 variants = 144 entries) from stations.txt
+    // Representative baked-in subset (24 groups x 6 variants = 144 entries) from Resources/stations.txt
     // covering PDF examples, punctuation/apostrophes, hyphens, abbreviations, Latin diacritics,
     // Cyrillic, Greek, CJK, and >= 16 stations for parallel concurrency tests.
     public static readonly StationFixtureGroup[] AllGroups =

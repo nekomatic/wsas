@@ -10,7 +10,7 @@ public sealed class StationNameNormalizerTests
 {
     private readonly StationNameNormalizer _normalizer = new();
 
-    [TestMethod(DisplayName = "Delegates length validation, folding, hashing, and Camel Case normalization cleanly to StationNameAlgorithms.")]
+    [TestMethod(DisplayName = "Delegates length validation, folding, hashing, and Camel Case normalization cleanly to StationName.")]
     public void NormalizerMembers_DelegateToAlgorithmsConsistentResults()
     {
         byte[] input = Encoding.UTF8.GetBytes("ST. JOHN'S");
@@ -21,7 +21,7 @@ public sealed class StationNameNormalizerTests
         Assert.AreEqual("st. john's", Encoding.UTF8.GetString(foldedBuffer[..foldedLen]));
 
         ulong hash1 = _normalizer.ComputeHash(foldedBuffer[..foldedLen], 99UL);
-        ulong hash2 = StationNameAlgorithms.ComputeHash(foldedBuffer[..foldedLen], 99UL);
+        ulong hash2 = StationName.ComputeHash(foldedBuffer[..foldedLen], 99UL);
         Assert.AreEqual(hash2, hash1);
 
         Assert.IsTrue(_normalizer.TryToCamelCase(input, 1).TryGetValue(out string? camel));

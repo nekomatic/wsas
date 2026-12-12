@@ -1,0 +1,44 @@
+using WSAS.Client.Cli;
+
+namespace WSAS.Client.Configuration;
+
+internal static class ClientOptionsResolver
+{
+    public static bool TryResolve(
+        ClientCliInput cliInput,
+        out ClientOptions? options,
+        out IReadOnlyList<string> errors)
+    {
+        ClientConfigFileDto? fileConfig = null;
+        if (cliInput.ConfigPath is not null)
+        {
+            if (!ClientConfigLoader.TryLoad(cliInput.ConfigPath, out fileConfig, out string? loadError))
+            {
+                options = null;
+                errors = [loadError!];
+                return false;
+            }
+        }
+
+        string? url = cliInput.Url ?? fileConfig?.Url;
+        string? apiKey = cliInput.ApiKey ?? fileConfig?.ApiKey;
+        string apiKeyHeader = cliInput.ApiKeyHeader ?? fileConfig?.ApiKeyHeader ?? ClientOptions.DefaultApiKeyHeader;
+        string? measurements = cliInput.Measurements ?? fileConfig?.Measurements;
+        string? outputFile = cliInput.OutputFile ?? fileConfig?.OutputFile;
+        int chunkBytes = cliInput.ChunkBytes ?? fileConfig?.ChunkBytes ?? ClientOptions.DefaultChunkBytes;
+        int? seed = cliInput.Seed ?? fileConfig?.Seed;
+        int timeoutSeconds = cliInput.TimeoutSeconds ?? fileConfig?.TimeoutSeconds ?? ClientOptions.DefaultTimeoutSeconds;
+
+        return ClientOptionsValidator.TryValidate(
+            url,
+            apiKey,
+            apiKeyHeader,
+            measurements,
+            outputFile,
+            chunkBytes,
+            seed,
+            timeoutSeconds,
+            out options,
+            out errors);
+    }
+}

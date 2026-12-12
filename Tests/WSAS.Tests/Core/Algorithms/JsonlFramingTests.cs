@@ -9,7 +9,7 @@ using WSAS.Tests.Core.TestData;
 namespace WSAS.Tests.Core.Algorithms;
 
 [TestClass]
-public sealed class JsonlFramingAlgorithmsTests
+public sealed class JsonlFramingTests
 {
     private sealed class RecordingConsumer : IJsonlLineConsumer
     {
@@ -49,7 +49,7 @@ public sealed class JsonlFramingAlgorithmsTests
         bool hasTail = false;
         var consumer = new RecordingConsumer();
 
-        bool ok = JsonlFramingAlgorithms.ProcessChunk(
+        bool ok = JsonlFraming.ProcessChunk(
             seq,
             isCompleted: true,
             maxLineBytes: 1024,
@@ -80,7 +80,7 @@ public sealed class JsonlFramingAlgorithmsTests
         bool hasTail = false;
         var consumer = new RecordingConsumer();
 
-        bool ok = JsonlFramingAlgorithms.ProcessChunk(
+        bool ok = JsonlFraming.ProcessChunk(
             seq,
             isCompleted: true,
             maxLineBytes: 1024,
@@ -113,7 +113,7 @@ public sealed class JsonlFramingAlgorithmsTests
         bool hasTail = false;
         var consumer = new RecordingConsumer();
 
-        bool ok = JsonlFramingAlgorithms.ProcessChunk(
+        bool ok = JsonlFraming.ProcessChunk(
             seq,
             isCompleted: true,
             maxLineBytes: 1024,
@@ -148,7 +148,7 @@ public sealed class JsonlFramingAlgorithmsTests
         bool hasTail = false;
         var consumer = new RecordingConsumer();
 
-        Assert.IsTrue(JsonlFramingAlgorithms.ProcessChunk(
+        Assert.IsTrue(JsonlFraming.ProcessChunk(
             chunk1,
             isCompleted: false,
             maxLineBytes: 1024,
@@ -166,7 +166,7 @@ public sealed class JsonlFramingAlgorithmsTests
 
         // Second push supplies full unconsumed tail + part2 split at 1-byte segments, with no trailing newline.
         ReadOnlySequence<byte> chunk2 = StationFixtures.CreateChunkedSequence(full, 1);
-        Assert.IsTrue(JsonlFramingAlgorithms.ProcessChunk(
+        Assert.IsTrue(JsonlFraming.ProcessChunk(
             chunk2,
             isCompleted: true,
             maxLineBytes: 1024,
@@ -194,7 +194,7 @@ public sealed class JsonlFramingAlgorithmsTests
     [TestMethod(DisplayName = "Handles multi-segment lines exceeding StackCopyThreshold via pooled array fallback.")]
     public void ProcessChunk_MultiSegmentLineAboveStackThreshold_UsesPooledFallback()
     {
-        string longLine = new('a', JsonlFramingAlgorithms.StackCopyThreshold + 250);
+        string longLine = new('a', JsonlFraming.StackCopyThreshold + 250);
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(longLine + "\n", 128);
         Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
         long physicalLine = 0;
@@ -202,7 +202,7 @@ public sealed class JsonlFramingAlgorithmsTests
         bool hasTail = false;
         var consumer = new RecordingConsumer();
 
-        bool ok = JsonlFramingAlgorithms.ProcessChunk(
+        bool ok = JsonlFraming.ProcessChunk(
             seq,
             isCompleted: true,
             maxLineBytes: 2048,
@@ -231,7 +231,7 @@ public sealed class JsonlFramingAlgorithmsTests
         bool hasTail = false;
         var consumer = new RecordingConsumer();
 
-        bool ok = JsonlFramingAlgorithms.ProcessChunk(
+        bool ok = JsonlFraming.ProcessChunk(
             seq,
             isCompleted: true,
             maxLineBytes: 1024,
@@ -259,7 +259,7 @@ public sealed class JsonlFramingAlgorithmsTests
         long p1 = 0, r1 = 0;
         bool t1 = false;
         var c1 = new RecordingConsumer();
-        bool ok1 = JsonlFramingAlgorithms.ProcessChunk(completeOver, false, 128, scratch, ref p1, ref r1, ref t1, out _, ref c1, out AggregationError err1);
+        bool ok1 = JsonlFraming.ProcessChunk(completeOver, false, 128, scratch, ref p1, ref r1, ref t1, out _, ref c1, out AggregationError err1);
 
         Assert.IsFalse(ok1);
         Assert.AreEqual(AggregationErrorCode.LineTooLong, err1.Code);
@@ -270,7 +270,7 @@ public sealed class JsonlFramingAlgorithmsTests
         long p2 = 0, r2 = 0;
         bool t2 = false;
         var c2 = new RecordingConsumer();
-        bool ok2 = JsonlFramingAlgorithms.ProcessChunk(incompleteOver, false, 128, scratch, ref p2, ref r2, ref t2, out _, ref c2, out AggregationError err2);
+        bool ok2 = JsonlFraming.ProcessChunk(incompleteOver, false, 128, scratch, ref p2, ref r2, ref t2, out _, ref c2, out AggregationError err2);
 
         Assert.IsFalse(ok2);
         Assert.AreEqual(AggregationErrorCode.LineTooLong, err2.Code);

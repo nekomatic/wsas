@@ -37,7 +37,7 @@ internal sealed class StationAccumulator : IStationAccumulator
         _hashSeed = (ulong)Random.Shared.NextInt64();
 
         _slotCapacity = options.InitialCapacity;
-        _bucketCount = StationHashTableAlgorithms.ComputeInitialBucketCount(options.InitialCapacity);
+        _bucketCount = StationHashTable.ComputeInitialBucketCount(options.InitialCapacity);
         // Power-of-2 bitmask turns 64-bit hashes into bucket indexes.
         _bucketMask = _bucketCount - 1;
 
@@ -70,11 +70,11 @@ internal sealed class StationAccumulator : IStationAccumulator
                 lineNumber));
         }
 
-        if (!TemperatureMath.IsValidTenths(temperatureTenths))
+        if (!Measurments.IsValidTenths(temperatureTenths))
         {
             return Result<AggregationError, Unit>.Err(new AggregationError(
                 AggregationErrorCode.InvalidTemperature,
-                $"Temperature tenths value {temperatureTenths} is outside [{TemperatureMath.MinValidTenths}, {TemperatureMath.MaxValidTenths}].",
+                $"Temperature tenths value {temperatureTenths} is outside [{Measurments.MinValidTenths}, {Measurments.MaxValidTenths}].",
                 lineNumber));
         }
 
@@ -93,7 +93,7 @@ internal sealed class StationAccumulator : IStationAccumulator
 
         ReadOnlySpan<byte> foldedKey = foldedBuffer[..foldedLen];
         ulong hash = _normalizer.ComputeHash(foldedKey, _hashSeed);
-        int slotOrBucket = StationHashTableAlgorithms.FindSlotIndex(
+        int slotOrBucket = StationHashTable.FindSlotIndex(
             _buckets.AsSpan(0, _bucketCount),
             _slots.AsSpan(0, _count),
             _keyArena.AsSpan(0, _keyArenaLength),
@@ -150,7 +150,7 @@ internal sealed class StationAccumulator : IStationAccumulator
             ReadOnlySpan<byte> foldedKey = otherArena.AsSpan(otherSlot.KeyOffset, otherSlot.KeyLength);
             ulong hash = _normalizer.ComputeHash(foldedKey, _hashSeed);
 
-            int slotOrBucket = StationHashTableAlgorithms.FindSlotIndex(
+            int slotOrBucket = StationHashTable.FindSlotIndex(
                 _buckets.AsSpan(0, _bucketCount),
                 _slots.AsSpan(0, _count),
                 _keyArena.AsSpan(0, _keyArenaLength),
@@ -307,7 +307,7 @@ internal sealed class StationAccumulator : IStationAccumulator
         }
 
         // Keep load factor <= 50% so probing always finds an empty bucket fast.
-        if (StationHashTableAlgorithms.ShouldGrowBuckets(_count + 1, _bucketCount))
+        if (StationHashTable.ShouldGrowBuckets(_count + 1, _bucketCount))
         {
             GrowBuckets();
         }
@@ -319,7 +319,7 @@ internal sealed class StationAccumulator : IStationAccumulator
         _camelCaseNames![slotIndex] = camelCaseName;
         _count++;
 
-        int bucketIndex = StationHashTableAlgorithms.FindEmptyBucketIndex(
+        int bucketIndex = StationHashTable.FindEmptyBucketIndex(
             _buckets.AsSpan(0, _bucketCount),
             _bucketMask,
             hash);
@@ -380,7 +380,7 @@ internal sealed class StationAccumulator : IStationAccumulator
         int newMask = newBucketCount - 1;
 
         int[] newBuckets = ArrayPool<int>.Shared.Rent(newBucketCount);
-        StationHashTableAlgorithms.RehashBuckets(
+        StationHashTable.RehashBuckets(
             _slots.AsSpan(0, _count),
             _count,
             newBuckets.AsSpan(0, newBucketCount),
