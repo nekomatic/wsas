@@ -1,0 +1,636 @@
+hamburg
+HAMBURG
+Hamburg
+hAmBuRg
+HaMbUrG
+hAMBURG
+berlin
+BERLIN
+Berlin
+bErLiN
+BeRlIn
+bERLIN
+munich
+MUNICH
+Munich
+mUnIcH
+MuNiCh
+mUNICH
+cologne
+COLOGNE
+Cologne
+cOlOgNe
+CoLoGnE
+cOLOGNE
+frankfurt
+FRANKFURT
+Frankfurt
+fRaNkFuRt
+FrAnKfUrT
+fRANKFURT
+vienna
+VIENNA
+Vienna
+vIeNnA
+ViEnNa
+vIENNA
+zurich
+ZURICH
+Zurich
+zUrIcH
+ZuRiCh
+zURICH
+geneva
+GENEVA
+Geneva
+gEnEvA
+GeNeVa
+gENEVA
+basel
+BASEL
+Basel
+bAsEl
+BaSeL
+bASEL
+paris
+PARIS
+Paris
+pArIs
+PaRiS
+pARIS
+lyon
+LYON
+Lyon
+lYoN
+LyOn
+lYON
+marseille
+MARSEILLE
+Marseille
+mArSeIlLe
+MaRsEiLlE
+mARSEILLE
+london
+LONDON
+London
+lOnDoN
+LoNdOn
+lONDON
+manchester
+MANCHESTER
+Manchester
+mAnChEsTeR
+MaNcHeStEr
+mANCHESTER
+edinburgh
+EDINBURGH
+Edinburgh
+eDiNbUrGh
+EdInBuRgH
+eDINBURGH
+dublin
+DUBLIN
+Dublin
+dUbLiN
+DuBlIn
+dUBLIN
+madrid
+MADRID
+Madrid
+mAdRiD
+MaDrId
+mADRID
+barcelona
+BARCELONA
+Barcelona
+bArCeLoNa
+BaRcElOnA
+bARCELONA
+seville
+SEVILLE
+Seville
+sEvIlLe
+SeViLlE
+sEVILLE
+lisbon
+LISBON
+Lisbon
+lIsBoN
+LiSbOn
+lISBON
+porto
+PORTO
+Porto
+pOrTo
+PoRtO
+pORTO
+rome
+ROME
+Rome
+rOmE
+RoMe
+rOME
+milan
+MILAN
+Milan
+mIlAn
+MiLaN
+mILAN
+naples
+NAPLES
+Naples
+nApLeS
+NaPlEs
+nAPLES
+venice
+VENICE
+Venice
+vEnIcE
+VeNiCe
+vENICE
+athens
+ATHENS
+Athens
+aThEnS
+AtHeNs
+aTHENS
+prague
+PRAGUE
+Prague
+pRaGuE
+PrAgUe
+pRAGUE
+warsaw
+WARSAW
+Warsaw
+wArSaW
+WaRsAw
+wARSAW
+oslo
+OSLO
+Oslo
+oSlO
+OsLo
+oSLO
+stockholm
+STOCKHOLM
+Stockholm
+sToCkHoLm
+StOcKhOlM
+sTOCKHOLM
+copenhagen
+COPENHAGEN
+Copenhagen
+cOpEnHaGeN
+CoPeNhAgEn
+cOPENHAGEN
+helsinki
+HELSINKI
+Helsinki
+hElSiNkI
+HeLsInKi
+hELSINKI
+amsterdam
+AMSTERDAM
+Amsterdam
+aMsTeRdAm
+AmStErDaM
+aMSTERDAM
+brussels
+BRUSSELS
+Brussels
+bRuSsElS
+BrUsSeLs
+bRUSSELS
+tokyo
+TOKYO
+Tokyo
+tOkYo
+ToKyO
+tOKYO
+osaka
+OSAKA
+Osaka
+oSaKa
+OsAkA
+oSAKA
+seoul
+SEOUL
+Seoul
+sEoUl
+SeOuL
+sEOUL
+beijing
+BEIJING
+Beijing
+bEiJiNg
+BeIjInG
+bEIJING
+shanghai
+SHANGHAI
+Shanghai
+sHaNgHaI
+ShAnGhAi
+sHANGHAI
+cairo
+CAIRO
+Cairo
+cAiRo
+CaIrO
+cAIRO
+nairobi
+NAIROBI
+Nairobi
+nAiRoBi
+NaIrObI
+nAIROBI
+sydney
+SYDNEY
+Sydney
+sYdNeY
+SyDnEy
+sYDNEY
+melbourne
+MELBOURNE
+Melbourne
+mElBoUrNe
+MeLbOuRnE
+mELBOURNE
+auckland
+AUCKLAND
+Auckland
+aUcKlAnD
+AuCkLaNd
+aUCKLAND
+toronto
+TORONTO
+Toronto
+tOrOnTo
+ToRoNtO
+tORONTO
+vancouver
+VANCOUVER
+Vancouver
+vAnCoUvEr
+VaNcOuVeR
+vANCOUVER
+new york
+NEW YORK
+New York
+nEw YoRk
+NeW yOrK
+nEW york
+los angeles
+LOS ANGELES
+Los Angeles
+lOs AnGeLeS
+LoS aNgElEs
+lOS angeles
+san francisco
+SAN FRANCISCO
+San Francisco
+sAn FrAnCiScO
+SaN fRaNcIsCo
+sAN francisco
+chicago
+CHICAGO
+Chicago
+cHiCaGo
+ChIcAgO
+cHICAGO
+new orleans
+NEW ORLEANS
+New Orleans
+nEw OrLeAnS
+NeW oRlEaNs
+nEW orleans
+las vegas
+LAS VEGAS
+Las Vegas
+lAs VeGaS
+LaS vEgAs
+lAS vegas
+san diego
+SAN DIEGO
+San Diego
+sAn DiEgO
+SaN dIeGo
+sAN diego
+salt lake city
+SALT LAKE CITY
+Salt Lake City
+sAlT lAkE cItY
+SaLt LaKe CiTy
+sALT lake city
+rio de janeiro
+RIO DE JANEIRO
+Rio De Janeiro
+rIo De JaNeIrO
+RiO dE jAnEiRo
+rIO de janeiro
+buenos aires
+BUENOS AIRES
+Buenos Aires
+bUeNoS aIrEs
+BuEnOs AiReS
+bUENOS aires
+cape town
+CAPE TOWN
+Cape Town
+cApE tOwN
+CaPe ToWn
+cAPE town
+mexico city
+MEXICO CITY
+Mexico City
+mExIcO cItY
+MeXiCo CiTy
+mEXICO city
+hong kong
+HONG KONG
+Hong Kong
+hOnG kOnG
+HoNg KoNg
+hONG kong
+kuala lumpur
+KUALA LUMPUR
+Kuala Lumpur
+kUaLa LuMpUr
+KuAlA lUmPuR
+kUALA lumpur
+addis ababa
+ADDIS ABABA
+Addis Ababa
+aDdIs AbAbA
+AdDiS aBaBa
+aDDIS ababa
+dar es salaam
+DAR ES SALAAM
+Dar Es Salaam
+dAr Es SaLaAm
+DaR eS sAlAaM
+dAR es salaam
+tel aviv
+TEL AVIV
+Tel Aviv
+tEl AvIv
+TeL aViV
+tEL aviv
+alice springs
+ALICE SPRINGS
+Alice Springs
+aLiCe SpRiNgS
+AlIcE sPrInGs
+aLICE springs
+baton rouge
+BATON ROUGE
+Baton Rouge
+bAtOn RoUgE
+BaToN rOuGe
+bATON rouge
+st. john's
+ST. JOHN'S
+St. John's
+sT. jOhN's
+St. JoHn'S
+sT. john's
+o'hare
+O'HARE
+O'hare
+o'HaRe
+O'hArE
+o'HARE
+n'djamena
+N'DJAMENA
+N'djamena
+n'DjAmEnA
+N'dJaMeNa
+n'DJAMENA
+l'aquila
+L'AQUILA
+L'aquila
+l'AqUiLa
+L'aQuIlA
+l'AQUILA
+d'arcy
+D'ARCY
+D'arcy
+d'ArCy
+D'aRcY
+d'ARCY
+val-d'isère
+VAL-D'ISÈRE
+Val-D'isère
+vAl-D'iSèRe
+VaL-d'IsÈrE
+vAL-d'isère
+côte d'ivoire
+CÔTE D'IVOIRE
+Côte D'ivoire
+cÔtE d'IvOiRe
+CôTe D'iVoIrE
+cÔTE d'ivoire
+saint-john's-by-the-sea
+SAINT-JOHN'S-BY-THE-SEA
+Saint-John's-By-The-Sea
+sAiNt-JoHn'S-bY-tHe-SeA
+SaInT-jOhN's-By-ThE-sEa
+sAINT-john's-by-the-sea
+st. louis
+ST. LOUIS
+St. Louis
+sT. lOuIs
+St. LoUiS
+sT. louis
+st. petersburg
+ST. PETERSBURG
+St. Petersburg
+sT. pEtErSbUrG
+St. PeTeRsBuRg
+sT. petersburg
+ft. lauderdale
+FT. LAUDERDALE
+Ft. Lauderdale
+fT. lAuDeRdAlE
+Ft. LaUdErDaLe
+fT. lauderdale
+mt. washington
+MT. WASHINGTON
+Mt. Washington
+mT. wAsHiNgToN
+Mt. WaShInGtOn
+mT. washington
+port-au-prince
+PORT-AU-PRINCE
+Port-Au-Prince
+pOrT-aU-pRiNcE
+PoRt-Au-PrInCe
+pORT-au-prince
+stratford-upon-avon
+STRATFORD-UPON-AVON
+Stratford-Upon-Avon
+sTrAtFoRd-UpOn-AvOn
+StRaTfOrD-uPoN-aVoN
+sTRATFORD-upon-avon
+frankfurt-am-main
+FRANKFURT-AM-MAIN
+Frankfurt-Am-Main
+fRaNkFuRt-Am-MaIn
+FrAnKfUrT-aM-mAiN
+fRANKFURT-am-main
+baden-baden
+BADEN-BADEN
+Baden-Baden
+bAdEn-BaDeN
+BaDeN-bAdEn
+bADEN-baden
+saint-étienne
+SAINT-ÉTIENNE
+Saint-Étienne
+sAiNt-ÉtIeNnE
+SaInT-éTiEnNe
+sAINT-étienne
+aix-en-provence
+AIX-EN-PROVENCE
+Aix-En-Provence
+aIx-En-PrOvEnCe
+AiX-eN-pRoVeNcE
+aIX-en-provence
+clermont-ferrand
+CLERMONT-FERRAND
+Clermont-Ferrand
+cLeRmOnT-fErRaNd
+ClErMoNt-FeRrAnD
+cLERMONT-ferrand
+chalon-sur-saône
+CHALON-SUR-SAÔNE
+Chalon-Sur-Saône
+cHaLoN-sUr-SaÔnE
+ChAlOn-SuR-sAôNe
+cHALON-sur-saône
+zürich
+ZÜRICH
+Zürich
+zÜrIcH
+ZüRiCh
+zÜRICH
+münchen
+MÜNCHEN
+München
+mÜnChEn
+MüNcHeN
+mÜNCHEN
+malmö
+MALMÖ
+Malmö
+mAlMö
+MaLmÖ
+mALMÖ
+göteborg
+GÖTEBORG
+Göteborg
+gÖtEbOrG
+GöTeBoRg
+gÖTEBORG
+tromsø
+TROMSØ
+Tromsø
+tRoMsØ
+TrOmSø
+tROMSØ
+reykjavík
+REYKJAVÍK
+Reykjavík
+rEyKjAvÍk
+ReYkJaVíK
+rEYKJAVÍK
+kraków
+KRAKÓW
+Kraków
+kRaKóW
+KrAkÓw
+kRAKÓW
+łódź
+ŁÓDŹ
+Łódź
+łÓdŹ
+ŁóDź
+łÓDŹ
+wrocław
+WROCŁAW
+Wrocław
+wRoCłAw
+WrOcŁaW
+wROCŁAW
+são paulo
+SÃO PAULO
+São Paulo
+sÃo PaUlO
+SãO pAuLo
+sÃO paulo
+bogotá
+BOGOTÁ
+Bogotá
+bOgOtÁ
+BoGoTá
+bOGOTÁ
+montréal
+MONTRÉAL
+Montréal
+mOnTrÉaL
+MoNtRéAl
+mONTRÉAL
+brașov
+BRAȘOV
+Brașov
+bRaȘoV
+BrAșOv
+bRAȘOV
+київ
+КИЇВ
+Київ
+кИїВ
+КиЇв
+кИЇВ
+αθήνα
+ΑΘΉΝΑ
+Αθήνα
+αΘήΝα
+ΑθΉνΑ
+αΘΉΝΑ
+東京 station
+東京 STATION
+東京 Station
+東京 sTaTiOn
+東京 StAtIoN
+東京 sTATION
+さっぽろ park
+さっぽろ PARK
+さっぽろ Park
+さっぽろ pArK
+さっぽろ PaRk
+さっぽろ pARK
+サッポロ north
+サッポロ NORTH
+サッポロ North
+サッポロ nOrTh
+サッポロ NoRtH
+サッポロ nORTH
+ニューヨーク bay
+ニューヨーク BAY
+ニューヨーク Bay
+ニューヨーク bAy
+ニューヨーク BaY
+ニューヨーク bAY
+广州 south
+广州 SOUTH
+广州 South
+广州 sOuTh
+广州 SoUtH
+广州 sOUTH
+臺北 harbor
+臺北 HARBOR
+臺北 Harbor
+臺北 hArBoR
+臺北 HaRbOr
+臺北 hARBOR
