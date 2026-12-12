@@ -51,4 +51,68 @@ internal static partial class WsasServiceLogMessages
         string correlationId,
         long linesProcessed,
         int uniqueStations);
+
+    [LoggerMessage(
+        EventId = 2005,
+        Level = LogLevel.Debug,
+        Message = "WebApplication built; configuring middleware and endpoints.")]
+    public static partial void HostPipelineBuilding(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2006,
+        Level = LogLevel.Debug,
+        Message = "Registered API key authentication middleware.")]
+    public static partial void AuthenticationMiddlewareRegistered(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2007,
+        Level = LogLevel.Information,
+        Message = "Mapped development OpenAPI endpoint (/openapi/v1.json).")]
+    public static partial void DevelopmentOpenApiMapped(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2008,
+        Level = LogLevel.Information,
+        Message = "Mapped weather aggregation endpoints (/health, /api/weather/aggregate).")]
+    public static partial void WeatherEndpointsMapped(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2009,
+        Level = LogLevel.Information,
+        Message = "WSAS.Service started in {Environment} environment (header={HeaderName}, maxHeaderBytes={MaxHeaderBytes}, maxRequestBodyBytes={MaxRequestBodyBytes}, minBodyRateBytesPerSec={MinBodyRateBytesPerSec}, maxUniqueStations={MaxUniqueStations}).")]
+    public static partial void ServiceStarted(
+        ILogger logger,
+        string environment,
+        string headerName,
+        int maxHeaderBytes,
+        long maxRequestBodyBytes,
+        double minBodyRateBytesPerSec,
+        int maxUniqueStations);
+
+    [LoggerMessage(
+        EventId = 2010,
+        Level = LogLevel.Debug,
+        Message = "WSAS.Service tuning: initialCapacity={InitialCapacity}, maxLineBytes={MaxLineBytes}, roundingMode={RoundingMode}, flushBatchSize={FlushBatchSize}, minBodyGracePeriodSeconds={MinBodyGracePeriodSeconds}, requestHeadersTimeoutSeconds={RequestHeadersTimeoutSeconds}, keepAliveTimeoutSeconds={KeepAliveTimeoutSeconds}, shutdownTimeoutSeconds={ShutdownTimeoutSeconds}.")]
+    public static partial void ServiceConfigurationDetails(
+        ILogger logger,
+        int initialCapacity,
+        int maxLineBytes,
+        MidpointRounding roundingMode,
+        int flushBatchSize,
+        int minBodyGracePeriodSeconds,
+        int requestHeadersTimeoutSeconds,
+        int keepAliveTimeoutSeconds,
+        int shutdownTimeoutSeconds);
+
+    [LoggerMessage(
+        EventId = 2011,
+        Level = LogLevel.Information,
+        Message = "WSAS.Service graceful shutdown initiated; draining active requests.")]
+    public static partial void ServiceStopping(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2012,
+        Level = LogLevel.Information,
+        Message = "WSAS.Service stopped.")]
+    public static partial void ServiceStopped(ILogger logger);
 }

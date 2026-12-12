@@ -119,4 +119,68 @@ public sealed class KestrelStreamingBoundaryTests
         Assert.AreEqual("{\"stationName\":\"Oslo\",\"min\":-5.0,\"mean\":-5.0,\"max\":-5.0}\n",
             await followUp.Content.ReadAsStringAsync());
     }
+
+    [TestMethod(DisplayName = "Real Kestrel rejects requests exceeding configured Wsas:Streaming:MaxRequestBodyBytes with 413.")]
+    public async Task Kestrel_StreamExceedingConfiguredMaxRequestBodyBytes_Returns413()
+    {
+        var overrides = new Dictionary<string, string?>
+        {
+            ["Wsas:Streaming:MaxRequestBodyBytes"] = "256",
+        };
+
+        await using var factory = new WsasWebApplicationFactory(overrides);
+        factory.UseKestrel(0);
+        factory.StartServer();
+
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
+
+        using var content = new LargeChunkedJsonlContent(1_024);
+        using HttpResponseMessage response = await client.PostAsync("/api/weather/aggregate", content);
+
+        Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+    }
+
+    [TestMethod(DisplayName = "Real Kestrel terminates a stalled chunked body below configured MinRequestBodyDataRate.")]
+    public async Task Kestrel_StalledRequestBodyBelowMinDataRate_TimesOut()
+    {
+        var overrides = new Dictionary<string, string?>
+        {
+            ["Wsas:Streaming:MinRequestBodyBytesPerSecond"] = "10000",
+            ["Wsas:Streaming:MinRequestBodyGracePeriodSeconds"] = "2",
+        };
+
+        await using var factory = new WsasWebApplicationFactory(overrides);
+        factory.UseKestrel(0);
+        factory.StartServer();
+
+        Uri baseAddress = factory.ClientOptions.BaseAddress;
+
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(baseAddress.Host, baseAddress.Port);
+        await using NetworkStream stream = tcp.GetStream();
+
+        const string chunkPayload = "{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n";
+        int chunkSize = Encoding.ASCII.GetByteCount(chunkPayload);
+        string partialChunkedRequest =
+            $"POST /api/weather/aggregate HTTP/1.1\r\n" +
+            $"Host: {baseAddress.Authority}\r\n" +
+            $"X-Api-Key: {WsasWebApplicationFactory.DefaultTestApiKey}\r\n" +
+            $"Transfer-Encoding: chunked\r\n\r\n" +
+            $"{chunkSize:X}\r\n{chunkPayload}\r\n";
+
+        byte[] requestBytes = Encoding.ASCII.GetBytes(partialChunkedRequest);
+        await stream.WriteAsync(requestBytes);
+        await stream.FlushAsync();
+
+        // Kestrel enforces the 2s grace period + rate window and responds 408 Request Timeout or closes the socket.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        byte[] responseBuffer = new byte[1024];
+        int bytesRead = await stream.ReadAsync(responseBuffer, cts.Token);
+        string responseText = bytesRead > 0 ? Encoding.ASCII.GetString(responseBuffer, 0, bytesRead) : string.Empty;
+
+        Assert.IsTrue(
+            bytesRead == 0 || responseText.StartsWith("HTTP/1.1 408", StringComparison.Ordinal),
+            $"Expected Kestrel timeout (408 or socket close), got: '{responseText}'.");
+    }
 }

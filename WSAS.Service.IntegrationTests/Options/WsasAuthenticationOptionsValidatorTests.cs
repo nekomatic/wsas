@@ -25,10 +25,11 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         }
     }
 
-    [TestMethod(DisplayName = "PostConfigure trims API key and header name and restores default header when blank.")]
-    public void PostConfigure_TrimsValuesAndAppliesDefaultHeader()
+    [TestMethod(DisplayName = "PostConfigure trims API key and header name while leaving blank header names empty for fail-fast validation.")]
+    public void PostConfigure_TrimsValuesAndPreservesBlankHeaderForValidation()
     {
         var postConfigure = new WsasAuthenticationOptionsPostConfigure();
+        var validator = new WsasAuthenticationOptionsValidator(new RecordingLogger());
         var options = new WsasAuthenticationOptions
         {
             ApiKey = "  my-secret-token-0123456789abcdef  \r\n",
@@ -36,9 +37,28 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         };
 
         postConfigure.PostConfigure(name: null, options);
+        var validation = validator.Validate(name: null, options);
 
         Assert.AreEqual("my-secret-token-0123456789abcdef", options.ApiKey);
+        Assert.AreEqual(string.Empty, options.HeaderName);
+        Assert.IsTrue(validation.Failed);
+    }
+
+    [TestMethod(DisplayName = "Validate succeeds with default header name when HeaderName is omitted.")]
+    public void Validate_UsesDefaultHeaderNameWhenOmitted()
+    {
+        var postConfigure = new WsasAuthenticationOptionsPostConfigure();
+        var validator = new WsasAuthenticationOptionsValidator(new RecordingLogger());
+        var options = new WsasAuthenticationOptions
+        {
+            ApiKey = new string('k', 43),
+        };
+
+        postConfigure.PostConfigure(name: null, options);
+        var validation = validator.Validate(name: null, options);
+
         Assert.AreEqual(WsasAuthenticationOptions.DefaultHeaderName, options.HeaderName);
+        Assert.IsTrue(validation.Succeeded);
     }
 
     [TestMethod(DisplayName = "Validate fails when API key is missing or whitespace.")]

@@ -25,7 +25,7 @@ public static class WsasCoreServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
 
-        services.AddOptions<WsasCoreOptions>();
+        services.AddOptions<WsasCoreOptions>().ValidateOnStart();
         services.Configure(configure);
 
         services.TryAddEnumerable(

@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text.Json;
-using Microsoft.AspNetCore.Http.Features;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
 using WSAS.Common.Models;
@@ -43,12 +42,6 @@ internal static class WeatherAggregationEndpoints
 
     private static async Task HandleAggregateAsync(HttpContext httpContext)
     {
-        IHttpMaxRequestBodySizeFeature? maxBodySizeFeature = httpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (maxBodySizeFeature is { IsReadOnly: false })
-        {
-            maxBodySizeFeature.MaxRequestBodySize = null;
-        }
-
         IWeatherAggregatorFactory aggregatorFactory = httpContext.RequestServices.GetRequiredService<IWeatherAggregatorFactory>();
         ILoggerFactory loggerFactory = httpContext.RequestServices.GetRequiredService<ILoggerFactory>();
         ILogger logger = loggerFactory.CreateLogger(typeof(WeatherAggregationEndpoints).FullName!);
