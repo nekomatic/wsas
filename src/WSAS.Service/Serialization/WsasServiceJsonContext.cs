@@ -3,8 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace WSAS.Service.Serialization;
 
-internal sealed record HealthStatusResponse(string Status);
-
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

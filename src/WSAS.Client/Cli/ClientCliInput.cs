@@ -10,12 +10,3 @@ internal sealed record ClientCliInput(
     int? ChunkBytes = null,
     int? Seed = null,
     int? TimeoutSeconds = null);
-
-internal sealed record ClientCliParseResult(
-    bool ShowHelp,
-    bool ShowVersion,
-    ClientCliInput Input,
-    IReadOnlyList<string> Errors)
-{
-    public bool IsSuccess => Errors.Count == 0;
-}
