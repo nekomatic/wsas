@@ -1,0 +1,132 @@
+using System.CommandLine;
+using WSAS.Core.StressTests.Execution;
+
+namespace WSAS.Core.StressTests.Cli;
+
+internal static class StressCliCommandFactory
+{
+    public const int DefaultSessions = 1;
+    public const long DefaultItems = 1_000_000;
+    public const int DefaultConcurrency = 1;
+    public const int DefaultChunkBytes = 65_536;
+    public const int MinChunkBytes = 512;
+
+    public static RootCommand BuildRootCommand()
+    {
+        Option<string> stationsFileOption = new("--stations-file", "-f")
+        {
+            Description = "Path to the UTF-8 stations file (e.g., stations.txt).",
+            Required = true,
+        };
+        stationsFileOption.Validators.Add(result =>
+        {
+            string? path = result.GetValueOrDefault<string>();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                result.AddError("--stations-file must be a non-empty file path.");
+            }
+            else if (!File.Exists(path))
+            {
+                result.AddError($"Stations file does not exist: '{path}'.");
+            }
+        });
+
+        Option<int> rawStationsOption = new("--raw-stations", "-r")
+        {
+            Description = "Number of raw station entries to randomly select from --stations-file per session.",
+            Required = true,
+        };
+        rawStationsOption.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() < 1)
+            {
+                result.AddError("--raw-stations must be >= 1.");
+            }
+        });
+
+        Option<int> sessionsOption = new("--sessions", "-s")
+        {
+            Description = "Number of IWeatherAggregator sessions to execute.",
+            DefaultValueFactory = static _ => DefaultSessions,
+        };
+        sessionsOption.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() < 1)
+            {
+                result.AddError("--sessions must be >= 1.");
+            }
+        });
+
+        Option<long> itemsOption = new("--items", "-n")
+        {
+            Description = "Number of randomized JSONL measurement items to stream per session.",
+            DefaultValueFactory = static _ => DefaultItems,
+        };
+        itemsOption.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<long>() < 1)
+            {
+                result.AddError("--items must be >= 1.");
+            }
+        });
+
+        Option<int> concurrencyOption = new("--concurrency", "-c")
+        {
+            Description = "Maximum number of sessions executed concurrently.",
+            DefaultValueFactory = static _ => DefaultConcurrency,
+        };
+        concurrencyOption.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() < 1)
+            {
+                result.AddError("--concurrency must be >= 1.");
+            }
+        });
+
+        Option<int> chunkBytesOption = new("--chunk-bytes", "-b")
+        {
+            Description = "Reusable chunk buffer size in bytes for streaming into PushAsync.",
+            DefaultValueFactory = static _ => DefaultChunkBytes,
+        };
+        chunkBytesOption.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() < MinChunkBytes)
+            {
+                result.AddError($"--chunk-bytes must be >= {MinChunkBytes}.");
+            }
+        });
+
+        Option<int?> seedOption = new("--seed")
+        {
+            Description = "Optional PRNG seed for reproducible runs. Omit for randomized seeding.",
+        };
+
+        RootCommand rootCommand = new("Standalone WSAS.Core streaming aggregation stress runner.")
+        {
+            stationsFileOption,
+            rawStationsOption,
+            sessionsOption,
+            itemsOption,
+            concurrencyOption,
+            chunkBytesOption,
+            seedOption,
+        };
+
+        rootCommand.SetAction(async (parseResult, cancellationToken) =>
+        {
+            StressRunOptions options = new(
+                StationsFile: parseResult.GetRequiredValue(stationsFileOption),
+                RawStations: parseResult.GetRequiredValue(rawStationsOption),
+                Sessions: parseResult.GetValue(sessionsOption),
+                Items: parseResult.GetValue(itemsOption),
+                Concurrency: parseResult.GetValue(concurrencyOption),
+                ChunkBytes: parseResult.GetValue(chunkBytesOption),
+                Seed: parseResult.GetValue(seedOption));
+
+            SessionStressRunner runner = new();
+            return await runner.RunAsync(options, cancellationToken).ConfigureAwait(false);
+        });
+
+        return rootCommand;
+    }
+}

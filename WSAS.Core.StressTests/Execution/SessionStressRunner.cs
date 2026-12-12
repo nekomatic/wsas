@@ -1,0 +1,243 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Pipelines;
+using System.Security.Cryptography;
+using Microsoft.Extensions.DependencyInjection;
+using WSAS.Common.Abstractions;
+using WSAS.Common.Errors;
+using WSAS.Common.Models;
+using WSAS.Common.Primitives;
+using WSAS.Core.DependencyInjection;
+using WSAS.Core.StressTests.Cli;
+using WSAS.Core.StressTests.Data;
+
+namespace WSAS.Core.StressTests.Execution;
+
+internal sealed class SessionStressRunner
+{
+    private readonly Lock _outputLock = new();
+
+    public async Task<int> RunAsync(StressRunOptions options, CancellationToken cancellationToken)
+    {
+        if (!StationFileLoader.TryLoadPreEncodedPrefixes(
+                options.StationsFile,
+                out byte[][] allStationPrefixes,
+                out string? loadError))
+        {
+            await Console.Error.WriteLineAsync(loadError).ConfigureAwait(false);
+            return 1;
+        }
+
+        if (options.RawStations > allStationPrefixes.Length)
+        {
+            await Console.Error.WriteLineAsync(
+                $"Requested --raw-stations ({options.RawStations}) exceeds available non-empty entries ({allStationPrefixes.Length}) in '{options.StationsFile}'.")
+                .ConfigureAwait(false);
+            return 1;
+        }
+
+        ServiceCollection services = new();
+        services.AddWsasCore(coreOptions =>
+        {
+            if (options.RawStations > coreOptions.MaxUniqueStations)
+            {
+                coreOptions.MaxUniqueStations = options.RawStations;
+            }
+        });
+
+        await using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        IWeatherAggregatorFactory aggregatorFactory = serviceProvider.GetRequiredService<IWeatherAggregatorFactory>();
+
+        int failed = 0;
+        ParallelOptions parallelOptions = new()
+        {
+            MaxDegreeOfParallelism = options.Concurrency,
+            CancellationToken = cancellationToken,
+        };
+
+        try
+        {
+            await Parallel.ForEachAsync(
+                Enumerable.Range(1, options.Sessions),
+                parallelOptions,
+                async (sessionIndex, ct) =>
+                {
+                    bool ok = await RunSingleSessionAsync(
+                        aggregatorFactory,
+                        allStationPrefixes,
+                        options,
+                        sessionIndex,
+                        ct).ConfigureAwait(false);
+
+                    if (!ok)
+                    {
+                        Interlocked.Exchange(ref failed, 1);
+                    }
+                }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return 130;
+        }
+
+        return failed == 0 ? 0 : 1;
+    }
+
+    private async Task<bool> RunSingleSessionAsync(
+        IWeatherAggregatorFactory aggregatorFactory,
+        byte[][] allStationPrefixes,
+        StressRunOptions options,
+        int sessionIndex,
+        CancellationToken cancellationToken)
+    {
+        int sessionSeed = options.Seed is int seed
+            ? HashCode.Combine(seed, sessionIndex)
+            : RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue);
+
+        Random random = new(sessionSeed);
+        byte[][] sampledPrefixes = StationFileLoader.SampleWithoutReplacement(
+            allStationPrefixes,
+            options.RawStations,
+            random);
+
+        JsonlMeasurementChunkGenerator generator = new(sampledPrefixes, random);
+        byte[] chunkBuffer = ArrayPool<byte>.Shared.Rent(options.ChunkBytes);
+
+        try
+        {
+            long remainingItems = options.Items;
+            long totalItemBytes = 0;
+            int tailLength = 0;
+
+            long startTimestamp = Stopwatch.GetTimestamp();
+
+            await using IWeatherAggregator session = aggregatorFactory.Create($"stress-{sessionIndex}");
+
+            while (remainingItems > 0 || tailLength > 0)
+            {
+                int written = 0;
+                if (remainingItems > 0)
+                {
+                    written = generator.FillChunk(
+                        chunkBuffer.AsSpan(tailLength, options.ChunkBytes - tailLength),
+                        ref remainingItems,
+                        out long chunkItemBytes);
+                    totalItemBytes += chunkItemBytes;
+                }
+
+                int totalBuffered = tailLength + written;
+                if (totalBuffered == 0)
+                {
+                    WriteError(
+                        $"Session '{session.CorrelationId}' failed: chunk buffer ({options.ChunkBytes} bytes) is too small to hold the next generated JSONL item.");
+                    return false;
+                }
+
+                bool isCompleted = remainingItems == 0;
+                ReadOnlySequence<byte> chunk = new(chunkBuffer, 0, totalBuffered);
+
+                Result<AggregationError, SequencePosition> pushResult = await session
+                    .PushAsync(chunk, isCompleted, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!pushResult.TryGetValue(out SequencePosition consumedPosition))
+                {
+                    pushResult.TryGetError(out AggregationError pushError);
+                    WriteError(
+                        $"Session '{session.CorrelationId}' PushAsync failed ({pushError.Code} at line {pushError.LineNumber}): {pushError.Message}");
+                    return false;
+                }
+
+                int consumedBytes = (int)chunk.GetOffset(consumedPosition);
+                int remainingTail = totalBuffered - consumedBytes;
+                if (remainingTail > 0 && consumedBytes > 0)
+                {
+                    Buffer.BlockCopy(chunkBuffer, consumedBytes, chunkBuffer, 0, remainingTail);
+                }
+
+                tailLength = remainingTail;
+
+                if (isCompleted && tailLength > 0)
+                {
+                    WriteError(
+                        $"Session '{session.CorrelationId}' ended with {tailLength} unconsumed trailing bytes.");
+                    return false;
+                }
+            }
+
+            Result<AggregationError, AggregationSummary> completeResult = await session
+                .CompleteAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!completeResult.TryGetValue(out AggregationSummary aggregationSummary))
+            {
+                completeResult.TryGetError(out AggregationError completeError);
+                WriteError(
+                    $"Session '{session.CorrelationId}' CompleteAsync failed ({completeError.Code}): {completeError.Message}");
+                return false;
+            }
+
+            if (aggregationSummary.LinesProcessed != options.Items)
+            {
+                WriteError(
+                    $"Session '{session.CorrelationId}' processed {aggregationSummary.LinesProcessed} items, expected {options.Items}.");
+                return false;
+            }
+
+            PipeWriter nullWriter = PipeWriter.Create(Stream.Null, new StreamPipeWriterOptions(leaveOpen: true));
+            Result<AggregationError, Unit> writeResult = await session
+                .WriteResultsAsync(nullWriter, cancellationToken)
+                .ConfigureAwait(false);
+
+            await nullWriter.CompleteAsync().ConfigureAwait(false);
+
+            if (writeResult.TryGetError(out AggregationError writeError))
+            {
+                WriteError(
+                    $"Session '{session.CorrelationId}' WriteResultsAsync failed ({writeError.Code}): {writeError.Message}");
+                return false;
+            }
+
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(startTimestamp);
+            long avgItemBytes = (long)Math.Round(
+                (double)totalItemBytes / options.Items,
+                MidpointRounding.AwayFromZero);
+            double avgTimePerItemNs = elapsed.TotalNanoseconds / options.Items;
+
+            SessionSummary summary = new(
+                session.CorrelationId,
+                aggregationSummary.LinesProcessed,
+                avgItemBytes,
+                elapsed,
+                avgTimePerItemNs);
+
+            WriteSummaryLine(summary);
+            return true;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunkBuffer, clearArray: false);
+        }
+    }
+
+    private void WriteSummaryLine(SessionSummary summary)
+    {
+        string line = string.Create(
+            CultureInfo.InvariantCulture,
+            $"session={summary.SessionId} | items={summary.Items} | avg_item_bytes={summary.AverageItemBytes} | total_time={summary.TotalTime:c} | avg_time_per_item={summary.AverageTimePerItemNanoseconds:F2} ns");
+
+        lock (_outputLock)
+        {
+            Console.Out.WriteLine(line);
+        }
+    }
+
+    private void WriteError(string message)
+    {
+        lock (_outputLock)
+        {
+            Console.Error.WriteLine(message);
+        }
+    }
+}
