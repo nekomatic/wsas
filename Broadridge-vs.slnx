@@ -1,4 +1,5 @@
 <Solution>
+  <Folder Name="/Tests/" />
   <Project Path="WSAS.Common/WSAS.Common.csproj" />
   <Project Path="WSAS.Core.StressTests/WSAS.Core.StressTests.csproj" />
   <Project Path="WSAS.Core/WSAS.Core.csproj" />

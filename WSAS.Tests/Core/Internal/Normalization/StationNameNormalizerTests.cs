@@ -9,7 +9,7 @@ public sealed class StationNameNormalizerTests
 {
     private readonly StationNameNormalizer _normalizer = new();
 
-    [TestMethod(DisplayName = "StationNameNormalizer delegates length validation, folding, hashing, and Camel Case normalization cleanly.")]
+    [TestMethod(DisplayName = "Delegates length validation, folding, hashing, and Camel Case normalization cleanly to StationNameAlgorithms.")]
     public void NormalizerMembers_DelegateToAlgorithmsConsistentResults()
     {
         byte[] input = Encoding.UTF8.GetBytes("ST. JOHN'S");
@@ -27,7 +27,7 @@ public sealed class StationNameNormalizerTests
         Assert.AreEqual("St. John's", camel);
     }
 
-    [TestMethod(DisplayName = "StationNameNormalizer propagates InvalidStationName errors for out-of-range byte lengths.")]
+    [TestMethod(DisplayName = "Propagates InvalidStationName errors when byte length is out of range.")]
     public void ValidateByteLength_EmptyOrOverlong_ReturnsInvalidStationName()
     {
         Assert.IsTrue(_normalizer.ValidateByteLength([], 5).TryGetError(out AggregationError emptyErr));

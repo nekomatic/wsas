@@ -5,7 +5,7 @@ namespace WSAS.Tests.Core.Internal.Math;
 [TestClass]
 public sealed class StationStatsTests
 {
-    [TestMethod(DisplayName = "Create and TryComputeMeanTenths return identical Min, Mean, and Max for single-measurement boundaries.")]
+    [TestMethod(DisplayName = "Returns identical Min, Mean, and Max for single-measurement boundaries.")]
     [DataRow((short)-999)]
     [DataRow((short)-1)]
     [DataRow((short)0)]
@@ -23,7 +23,7 @@ public sealed class StationStatsTests
         Assert.AreEqual(tenths, mean);
     }
 
-    [TestMethod(DisplayName = "All-negative and all-positive measurement series preserve true MaxTenths and MinTenths without zero bias.")]
+    [TestMethod(DisplayName = "Preserves true MaxTenths and MinTenths without zero bias for all-negative and all-positive series.")]
     public void UniformSignSeries_PreservesTrueMinAndMax()
     {
         StationStats neg = StationStats.Create(-500);
@@ -43,7 +43,7 @@ public sealed class StationStatsTests
         Assert.AreEqual((short)300, posMean);
     }
 
-    [TestMethod(DisplayName = "Symmetric extreme values cancel to unsigned zero mean.")]
+    [TestMethod(DisplayName = "Cancels symmetric extreme values to unsigned zero mean.")]
     public void ExactCancellation_YieldsZeroMean()
     {
         StationStats stats = StationStats.Create(-999);
@@ -56,7 +56,7 @@ public sealed class StationStatsTests
         Assert.AreEqual((short)0, meanEven);
     }
 
-    [TestMethod(DisplayName = "TryComputeMeanTenths matches AwayFromZero and ToEven across positive/negative midpoints and neighbors.")]
+    [TestMethod(DisplayName = "Matches AwayFromZero and ToEven rounding across positive and negative midpoints and neighbors.")]
     [DataRow(1L, 2L, MidpointRounding.AwayFromZero, (short)1)]
     [DataRow(1L, 2L, MidpointRounding.ToEven, (short)0)]
     [DataRow(-1L, 2L, MidpointRounding.AwayFromZero, (short)-1)]
@@ -91,7 +91,7 @@ public sealed class StationStatsTests
         Assert.AreEqual(expectedMean, actualMean);
     }
 
-    [TestMethod(DisplayName = "TryComputeMeanTenths avoids overflow and floating-point drift at one-billion-row scale.")]
+    [TestMethod(DisplayName = "Avoids overflow and floating-point drift at one-billion-row scale.")]
     public void BillionRowScale_ExactWithoutOverflowOrDrift()
     {
         const long billion = 1_000_000_000L;
@@ -113,7 +113,7 @@ public sealed class StationStatsTests
         Assert.AreEqual((short)0, midEven);
     }
 
-    [TestMethod(DisplayName = "Merge is commutative, associative, and handles empty source or target safely.")]
+    [TestMethod(DisplayName = "Merges stats commutatively, associatively, and safely with empty source or target.")]
     public void Merge_IsCommutativeAssociativeAndEmptySafe()
     {
         StationStats a = StationStats.Create(-120);
@@ -150,7 +150,7 @@ public sealed class StationStatsTests
         Assert.AreEqual(a, empty);
     }
 
-    [TestMethod(DisplayName = "TryComputeMeanTenths returns false on non-positive count or unsupported rounding modes.")]
+    [TestMethod(DisplayName = "Returns false when count is non-positive or rounding mode is unsupported.")]
     public void TryComputeMeanTenths_InvalidStateOrMode_ReturnsFalse()
     {
         StationStats zeroCount = default;

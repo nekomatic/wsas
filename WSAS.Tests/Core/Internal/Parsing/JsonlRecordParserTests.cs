@@ -11,7 +11,7 @@ public sealed class JsonlRecordParserTests
 {
     private readonly JsonlRecordParser _parser = new();
 
-    [TestMethod(DisplayName = "TryParseLine parses compact unescaped JSONL records across representative scripts and temperatures.")]
+    [TestMethod(DisplayName = "Parses compact unescaped JSONL records across representative scripts and temperatures.")]
     [DataRow("hamburg", "12.0", (short)120)]
     [DataRow("ST. JOHN'S", "-99.9", (short)-999)]
     [DataRow("Łódź", "-0.0", (short)0)]
@@ -40,7 +40,7 @@ public sealed class JsonlRecordParserTests
         Assert.AreEqual(expectedTenths, parsedTenths);
     }
 
-    [TestMethod(DisplayName = "TryParseLine parses all 636 station fixture variants into exact UTF-8 spans.")]
+    [TestMethod(DisplayName = "Parses all baked-in station fixture variants into exact UTF-8 spans.")]
     public void TryParseLine_AllStationFixtureVariants_ParseCleanly()
     {
         Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
@@ -64,7 +64,7 @@ public sealed class JsonlRecordParserTests
         }
     }
 
-    [TestMethod(DisplayName = "TryParseLine decodes JSON-escaped station names and preserves escaped internal whitespace.")]
+    [TestMethod(DisplayName = "Decodes JSON-escaped station names and preserves escaped internal whitespace.")]
     [DataRow("{\"stationName\":\"A\\\"B\\\\C\",\"temperature\":1.0}", "A\"B\\C", (short)10)]
     [DataRow("{\"stationName\":\"New\\t \\u00A0York\",\"temperature\":-15.0}", "New\t \u00A0York", (short)-150)]
     [DataRow("{\"stationName\":\"Z\\u00FCrich\",\"temperature\":0.0}", "Zürich", (short)0)]
@@ -91,7 +91,7 @@ public sealed class JsonlRecordParserTests
         Assert.AreEqual(expectedTenths, parsedTenths);
     }
 
-    [TestMethod(DisplayName = "TryParseLine rejects redundant outer or inner structural whitespace, blank lines, and malformed schemas with MalformedJson.")]
+    [TestMethod(DisplayName = "Rejects redundant structural whitespace, blank lines, and malformed schemas with MalformedJson.")]
     [DataRow(" {\"stationName\":\"A\",\"temperature\":1.0}")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":1.0} ")]
     [DataRow("\t{\"stationName\":\"A\",\"temperature\":1.0}\t")]
@@ -153,7 +153,7 @@ public sealed class JsonlRecordParserTests
         Assert.AreEqual(expectedLine, err.LineNumber);
     }
 
-    [TestMethod(DisplayName = "TryParseLine rejects empty or over-100-byte raw or unescaped station names with InvalidStationName.")]
+    [TestMethod(DisplayName = "Rejects empty or over-100-byte raw or unescaped station names with InvalidStationName.")]
     public void TryParseLine_InvalidStationNameLengths_ReturnsInvalidStationNameWithLineNumber()
     {
         const long expectedLine = 23;
@@ -183,7 +183,7 @@ public sealed class JsonlRecordParserTests
         }
     }
 
-    [TestMethod(DisplayName = "TryParseLine rejects out-of-range, integer-only, multi-decimal, or scientific temperatures with InvalidTemperature.")]
+    [TestMethod(DisplayName = "Rejects out-of-range, integer-only, multi-decimal, or scientific temperatures with InvalidTemperature.")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":100.0}")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":-100.0}")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":0}")]
@@ -210,7 +210,7 @@ public sealed class JsonlRecordParserTests
         Assert.AreEqual(expectedLine, err.LineNumber);
     }
 
-    [TestMethod(DisplayName = "TryParseLine returns UnexpectedFailure when unescapeScratch has fewer than 600 bytes.")]
+    [TestMethod(DisplayName = "Returns UnexpectedFailure when unescapeScratch has fewer than 600 bytes.")]
     public void TryParseLine_UndersizedScratch_ReturnsUnexpectedFailure()
     {
         Span<byte> smallScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes - 1];

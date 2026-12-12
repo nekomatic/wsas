@@ -25,7 +25,7 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         }
     }
 
-    [TestMethod(DisplayName = "PostConfigure trims API key and header name while leaving blank header names empty for fail-fast validation.")]
+    [TestMethod(DisplayName = "Trims API key and header name while leaving blank header names empty for fail-fast validation.")]
     public void PostConfigure_TrimsValuesAndPreservesBlankHeaderForValidation()
     {
         var postConfigure = new WsasAuthenticationOptionsPostConfigure();
@@ -44,7 +44,7 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         Assert.IsTrue(validation.Failed);
     }
 
-    [TestMethod(DisplayName = "Validate succeeds with default header name when HeaderName is omitted.")]
+    [TestMethod(DisplayName = "Succeeds with default header name when HeaderName is omitted.")]
     public void Validate_UsesDefaultHeaderNameWhenOmitted()
     {
         var postConfigure = new WsasAuthenticationOptionsPostConfigure();
@@ -61,7 +61,7 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         Assert.IsTrue(validation.Succeeded);
     }
 
-    [TestMethod(DisplayName = "Validate fails when API key is missing or whitespace.")]
+    [TestMethod(DisplayName = "Fails validation when API key is missing or whitespace.")]
     [DataRow("")]
     [DataRow("   \t\r\n")]
     public void Validate_FailsForMissingOrBlankApiKey(string apiKey)
@@ -75,7 +75,7 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         StringAssert.Contains(result.FailureMessage!, "Authentication__ApiKey");
     }
 
-    [TestMethod(DisplayName = "Validate rejects API keys containing embedded whitespace, control characters, or non-ASCII.")]
+    [TestMethod(DisplayName = "Rejects API keys containing embedded whitespace, control characters, or non-ASCII.")]
     [DataRow("abc def")]
     [DataRow("abc\tdef")]
     [DataRow("abc\ndef")]
@@ -91,7 +91,7 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         Assert.IsTrue(result.Failed);
     }
 
-    [TestMethod(DisplayName = "Validate rejects API keys exceeding MaxHeaderBytes.")]
+    [TestMethod(DisplayName = "Rejects API keys exceeding MaxHeaderBytes.")]
     public void Validate_RejectsKeyExceedingMaxHeaderBytes()
     {
         var validator = new WsasAuthenticationOptionsValidator(new RecordingLogger());
@@ -106,7 +106,7 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         Assert.IsTrue(result.Failed);
     }
 
-    [TestMethod(DisplayName = "Validate succeeds with warning when API key is shorter than 32 characters.")]
+    [TestMethod(DisplayName = "Succeeds with a warning when API key is shorter than 32 characters.")]
     public void Validate_LogsWarningForShortKeyWithoutFailing()
     {
         var logger = new RecordingLogger();
@@ -121,7 +121,7 @@ public sealed class WsasAuthenticationOptionsValidatorTests
         Assert.AreEqual(2000, logger.Entries[0].EventId.Id);
     }
 
-    [TestMethod(DisplayName = "Validate succeeds cleanly with zero warnings when API key meets recommended length.")]
+    [TestMethod(DisplayName = "Succeeds cleanly with zero warnings when API key meets recommended length.")]
     public void Validate_SucceedsQuietlyForStrongKey()
     {
         var logger = new RecordingLogger();

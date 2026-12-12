@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Text;
-
 namespace WSAS.Core.StressTests.Data;
 
 /// <summary>
@@ -12,9 +9,9 @@ internal sealed class JsonlMeasurementChunkGenerator
 {
     private const int MinTenths = -999;
     private const int MaxTenths = 999;
-    private const int TemperatureCount = MaxTenths - MinTenths + 1;
 
-    private static readonly byte[][] TemperatureSuffixes = BuildTemperatureSuffixTable();
+    private static readonly byte[][] TemperatureSuffixes =
+        JsonlPayloadBuilder.BuildTemperatureSuffixTable(MinTenths, MaxTenths);
 
     private readonly byte[][] _stationPrefixes;
     private readonly Random _random;
@@ -49,34 +46,12 @@ internal sealed class JsonlMeasurementChunkGenerator
                 break;
             }
 
-            prefix.AsSpan().CopyTo(destination.Slice(offset));
-            suffix.AsSpan().CopyTo(destination.Slice(offset + prefix.Length));
-
-            offset += itemLength;
+            offset += JsonlPayloadBuilder.WriteMeasurement(destination.Slice(offset), prefix, suffix);
             bytesWritten += itemLength;
             remainingItems--;
         }
 
         chunkItemBytes = bytesWritten;
         return offset;
-    }
-
-    private static byte[][] BuildTemperatureSuffixTable()
-    {
-        byte[][] table = new byte[TemperatureCount][];
-        for (int tenths = MinTenths; tenths <= MaxTenths; tenths++)
-        {
-            int index = tenths - MinTenths;
-            int absTenths = Math.Abs(tenths);
-            int whole = absTenths / 10;
-            int frac = absTenths % 10;
-            string sign = tenths < 0 ? "-" : string.Empty;
-            string formatted = string.Create(
-                CultureInfo.InvariantCulture,
-                $"{sign}{whole}.{frac}}}\n");
-            table[index] = Encoding.UTF8.GetBytes(formatted);
-        }
-
-        return table;
     }
 }

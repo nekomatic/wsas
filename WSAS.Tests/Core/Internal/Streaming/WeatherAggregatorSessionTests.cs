@@ -41,7 +41,7 @@ public sealed class WeatherAggregatorSessionTests
         return (session, tracked, loggerFactory);
     }
 
-    [TestMethod(DisplayName = "Session processes empty and EOL-only payloads cleanly with zero records and zero stations.")]
+    [TestMethod(DisplayName = "Processes empty and EOL-only payloads cleanly with zero records and zero stations.")]
     [DataRow("")]
     [DataRow("\n")]
     [DataRow("\r\n")]
@@ -70,17 +70,17 @@ public sealed class WeatherAggregatorSessionTests
         await session.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Session processes flexible EOLs, mid-token/UTF-8 cross-buffer splits, and >1024-byte multi-segment lines accurately.")]
+    [TestMethod(DisplayName = "Processes flexible EOLs, mid-token and UTF-8 cross-buffer splits, and >1024-byte multi-segment lines accurately.")]
     public async Task FlexibleEolsAndCrossBufferValidSplits_ProduceExactAggregates()
     {
         (WeatherAggregatorSession session, _, _) = CreateSession(new WsasCoreOptions { MaxLineBytes = 2_048 });
 
         byte[] full = Encoding.UTF8.GetBytes(
             "\n\r\n" +
-            "{\"stationName\":\"東京 Station\",\"temperature\":-99.9}\r\n" +
+            JsonlPayloadBuilder.MeasurementLine("東京 Station", -99.9, "\r\n") +
             "\n\n" +
-            "{\"stationName\":\"東京 sTATION\",\"temperature\":99.9}\n" +
-            "{\"stationName\":\"Łódź\",\"temperature\":-2.3}\r\n" +
+            JsonlPayloadBuilder.MeasurementLine("東京 sTATION", 99.9) +
+            JsonlPayloadBuilder.MeasurementLine("Łódź", -2.3, "\r\n") +
             "{\"stationName\":\"Z\\u00FCrich\",\"temperature\":9.1}" +
             new string('\0', 0)); // no trailing newline on final record
 
@@ -121,7 +121,7 @@ public sealed class WeatherAggregatorSessionTests
         await session.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Session rejects truncated EOF object split across buffers with MalformedJson on exact physical line.")]
+    [TestMethod(DisplayName = "Rejects truncated EOF object split across buffers with MalformedJson on exact physical line.")]
     public async Task CrossBufferInvalid_TruncatedObjectAtEof_ReturnsMalformedJson()
     {
         (WeatherAggregatorSession session, TrackingStationAccumulator acc, _) = CreateSession();
@@ -139,7 +139,7 @@ public sealed class WeatherAggregatorSessionTests
         await session.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Session preserves exact physical line counter across cross-buffer skipped empty lines before failing line.")]
+    [TestMethod(DisplayName = "Preserves exact physical line counter across cross-buffer skipped empty lines before failing line.")]
     public async Task CrossBufferInvalid_SkippedEmptyLinesAcrossChunks_ReportsExactPhysicalLine()
     {
         (WeatherAggregatorSession session, _, _) = CreateSession();
@@ -165,7 +165,7 @@ public sealed class WeatherAggregatorSessionTests
         await session.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Session rejects structural whitespace, invalid tokens, missing EOL, bare CR, and whitespace-only EOF tail across buffer seams.")]
+    [TestMethod(DisplayName = "Rejects structural whitespace, invalid tokens, missing EOL, bare CR, and whitespace-only EOF tail across buffer seams.")]
     public async Task CrossBufferInvalid_MatrixOfSeamFailures_ReturnExpectedCodesAndLines()
     {
         // 1. Structural whitespace split across seam.
@@ -241,7 +241,7 @@ public sealed class WeatherAggregatorSessionTests
         await s7.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Session enforces strict state-machine transitions across PushAsync, CompleteAsync, WriteResultsAsync, and TryReadResults.")]
+    [TestMethod(DisplayName = "Enforces strict state-machine transitions across PushAsync, CompleteAsync, WriteResultsAsync, and TryReadResults.")]
     public async Task StateMachineGuards_IllegalTransitions_ReturnInvalidState()
     {
         // Write/Read before CompleteAsync -> InvalidState.
@@ -262,7 +262,7 @@ public sealed class WeatherAggregatorSessionTests
 
         // Push after isCompleted:true, CompleteAsync twice, null PipeWriter, post-DisposeAsync.
         (WeatherAggregatorSession s2, TrackingStationAccumulator acc2, _) = CreateSession();
-        Assert.IsTrue((await s2.PushAsync(StationFixtures.CreateChunkedSequence("{\"stationName\":\"A\",\"temperature\":1.0}\n", 100), isCompleted: true)).TryGetValue(out _));
+        Assert.IsTrue((await s2.PushAsync(StationFixtures.CreateChunkedSequence(JsonlPayloadBuilder.MeasurementLine("A", 1.0), 100), isCompleted: true)).TryGetValue(out _));
         Assert.IsTrue((await s2.PushAsync(ReadOnlySequence<byte>.Empty, isCompleted: true)).TryGetError(out AggregationError pushAfterCompleteInputErr));
         Assert.AreEqual(AggregationErrorCode.InvalidState, pushAfterCompleteInputErr.Code);
 
@@ -284,7 +284,7 @@ public sealed class WeatherAggregatorSessionTests
         Assert.AreEqual(AggregationErrorCode.InvalidState, readDisposedErr.Code);
     }
 
-    [TestMethod(DisplayName = "Session cancels cleanly on pre-canceled tokens across all entry points and mid-enumeration.")]
+    [TestMethod(DisplayName = "Cancels cleanly on pre-canceled tokens across all entry points and mid-enumeration.")]
     public async Task Cancellation_PreCanceledAndMidEnumeration_HandledCleanly()
     {
         using var canceledCts = new CancellationTokenSource();
@@ -303,7 +303,7 @@ public sealed class WeatherAggregatorSessionTests
         await s2.DisposeAsync();
 
         (WeatherAggregatorSession s3, _, _) = CreateSession();
-        ReadOnlySequence<byte> valid = StationFixtures.CreateChunkedSequence("{\"stationName\":\"A\",\"temperature\":1.0}\n{\"stationName\":\"B\",\"temperature\":2.0}\n", 200);
+        ReadOnlySequence<byte> valid = StationFixtures.CreateChunkedSequence(JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0)]), 200);
         Assert.IsTrue((await s3.PushAsync(valid, isCompleted: true)).TryGetValue(out _));
         Assert.IsTrue((await s3.CompleteAsync()).TryGetValue(out _));
         Assert.IsTrue((await s3.WriteResultsAsync(new Pipe().Writer, canceledCts.Token)).TryGetError(out AggregationError e3));
@@ -325,13 +325,13 @@ public sealed class WeatherAggregatorSessionTests
         await s3.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Session catches unexpected internal exceptions, disposes accumulator, logs EventId 1005, and returns UnexpectedFailure.")]
+    [TestMethod(DisplayName = "Catches unexpected internal exceptions, disposes accumulator, logs EventId 1005, and returns UnexpectedFailure.")]
     public async Task UnexpectedException_CaughtLoggedAndDisposesAccumulator()
     {
         (WeatherAggregatorSession s1, TrackingStationAccumulator acc1, RecordingLoggerFactory logs1) =
             CreateSession(parserOverride: new ThrowingRecordParser(), correlationId: "req-ex-parse");
 
-        ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence("{\"stationName\":\"A\",\"temperature\":1.0}\n", 100);
+        ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(JsonlPayloadBuilder.MeasurementLine("A", 1.0), 100);
         Assert.IsTrue((await s1.PushAsync(seq, isCompleted: true)).TryGetError(out AggregationError err1));
         Assert.AreEqual(AggregationErrorCode.UnexpectedFailure, err1.Code);
         Assert.AreEqual(1, acc1.DisposeCount);
@@ -348,7 +348,7 @@ public sealed class WeatherAggregatorSessionTests
         await s2.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Session emits structured lifecycle logs (1000, 1001, 1003, 1004) only at session boundaries with zero per-line logs.")]
+    [TestMethod(DisplayName = "Emits structured lifecycle logs (1000, 1001, 1003, 1004) only at session boundaries with zero per-line logs.")]
     public async Task StructuredLogging_EmitsBoundaryEventsOnly()
     {
         (WeatherAggregatorSession session, _, RecordingLoggerFactory loggerFactory) = CreateSession(correlationId: "req-log-1");
@@ -356,7 +356,7 @@ public sealed class WeatherAggregatorSessionTests
         var sb = new StringBuilder();
         for (int i = 0; i < 50; i++)
         {
-            sb.Append("{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n");
+            JsonlPayloadBuilder.AppendMeasurement(sb, "Hamburg", 12.0);
         }
 
         Assert.IsTrue((await session.PushAsync(StationFixtures.CreateChunkedSequence(sb.ToString(), 128), isCompleted: true)).TryGetValue(out _));

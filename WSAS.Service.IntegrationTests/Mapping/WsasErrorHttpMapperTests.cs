@@ -4,10 +4,10 @@ using WSAS.Service.Mapping;
 
 namespace WSAS.Service.IntegrationTests.Mapping;
 
-[TestClass()]
+[TestClass]
 public sealed class WsasErrorHttpMapperTests
 {
-    [TestMethod(DisplayName = "MapStatus maps every AggregationErrorCode to its expected HTTP status code.")]
+    [TestMethod(DisplayName = "Maps every AggregationErrorCode to its expected HTTP status code.")]
     [DataRow(AggregationErrorCode.MalformedJson, StatusCodes.Status400BadRequest)]
     [DataRow(AggregationErrorCode.InvalidStationName, StatusCodes.Status400BadRequest)]
     [DataRow(AggregationErrorCode.InvalidTemperature, StatusCodes.Status400BadRequest)]
@@ -25,7 +25,7 @@ public sealed class WsasErrorHttpMapperTests
         Assert.IsFalse(string.IsNullOrWhiteSpace(title));
     }
 
-    [TestMethod(DisplayName = "ToProblemDetails includes lineNumber extension only when error has a positive line number.")]
+    [TestMethod(DisplayName = "Includes lineNumber extension in ProblemDetails only when error has a positive line number.")]
     public void ToProblemDetails_ConditionallyIncludesLineNumber()
     {
         var lineError = new AggregationError(AggregationErrorCode.MalformedJson, "Bad JSON.", LineNumber: 42);

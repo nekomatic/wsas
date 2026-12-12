@@ -21,7 +21,7 @@ public sealed class ApiKeyValidatorTests
         return new ApiKeyValidator(MsOptions.Create(options));
     }
 
-    [TestMethod(DisplayName = "IsValid returns true when request supplies exact configured X-Api-Key header.")]
+    [TestMethod(DisplayName = "Returns true when request supplies exact configured X-Api-Key header.")]
     public void IsValid_ReturnsTrueForExactMatch()
     {
         var validator = CreateValidator();
@@ -34,7 +34,7 @@ public sealed class ApiKeyValidatorTests
         Assert.AreEqual(string.Empty, failureReason);
     }
 
-    [TestMethod(DisplayName = "IsValid rejects requests missing the X-Api-Key header.")]
+    [TestMethod(DisplayName = "Rejects requests when the X-Api-Key header is missing.")]
     public void IsValid_RejectsMissingHeader()
     {
         var validator = CreateValidator();
@@ -46,7 +46,7 @@ public sealed class ApiKeyValidatorTests
         StringAssert.Contains(failureReason, "Missing");
     }
 
-    [TestMethod(DisplayName = "IsValid rejects requests with an empty X-Api-Key header.")]
+    [TestMethod(DisplayName = "Rejects requests when the X-Api-Key header is empty.")]
     public void IsValid_RejectsEmptyHeader()
     {
         var validator = CreateValidator();
@@ -59,7 +59,7 @@ public sealed class ApiKeyValidatorTests
         StringAssert.Contains(failureReason, "empty");
     }
 
-    [TestMethod(DisplayName = "IsValid rejects requests with multiple X-Api-Key header values.")]
+    [TestMethod(DisplayName = "Rejects requests when multiple X-Api-Key header values are supplied.")]
     public void IsValid_RejectsMultipleHeaders()
     {
         var validator = CreateValidator();
@@ -73,7 +73,7 @@ public sealed class ApiKeyValidatorTests
         StringAssert.Contains(failureReason, "Multiple");
     }
 
-    [TestMethod(DisplayName = "IsValid rejects keys with mismatched case, wrong characters, or oversized length.")]
+    [TestMethod(DisplayName = "Rejects keys when case mismatches, characters differ, or length exceeds limit.")]
     public void IsValid_RejectsMismatchedAndOversizedKeys()
     {
         var validator = CreateValidator(maxHeaderBytes: 64);

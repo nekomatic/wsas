@@ -15,7 +15,7 @@ namespace WSAS.Tests.Core.Lifecycle;
 [TestClass]
 public sealed class WeatherAggregationConcurrencyTests
 {
-    [TestMethod(DisplayName = "Shared singleton DI services process 16 concurrent multi-chunk sessions with zero cross-contamination.")]
+    [TestMethod(DisplayName = "Processes 16 concurrent multi-chunk sessions on shared singleton DI services with zero cross-contamination.")]
     public async Task ParallelSessions_SharedFactory_ProduceIsolatedExactResults()
     {
         var services = new ServiceCollection();
@@ -39,9 +39,10 @@ public sealed class WeatherAggregationConcurrencyTests
                 var sb = new StringBuilder();
                 for (int v = 0; v < group.Variants.Length; v++)
                 {
-                    sb.Append($"{{\"stationName\":\"{group.Variants[v]}\",\"temperature\":{workerId}.0}}\n");
+                    JsonlPayloadBuilder.AppendMeasurement(sb, group.Variants[v], workerId);
                 }
-                sb.Append($"{{\"stationName\":\"{uniqueStation}\",\"temperature\":{offsetTemp:0.0}}}\n");
+
+                JsonlPayloadBuilder.AppendMeasurement(sb, uniqueStation, (double)offsetTemp);
 
                 await using IWeatherAggregator session = factory.Create($"parallel-{workerId}");
                 ReadOnlySequence<byte> chunk = StationFixtures.CreateChunkedSequence(sb.ToString(), (workerId % 5) + 3);
@@ -70,7 +71,7 @@ public sealed class WeatherAggregationConcurrencyTests
         await Task.WhenAll(tasks);
     }
 
-    [TestMethod(DisplayName = "Mid-stream faults and cancellations in sibling sessions never stall or corrupt healthy concurrent sessions.")]
+    [TestMethod(DisplayName = "Isolates mid-stream faults and cancellations so sibling concurrent sessions succeed without stalling or corruption.")]
     public async Task ParallelSessions_HalfFaultAndCancel_HealthySiblingsSucceed()
     {
         var services = new ServiceCollection();
@@ -89,17 +90,15 @@ public sealed class WeatherAggregationConcurrencyTests
                 await using IWeatherAggregator session = factory.Create($"mixed-{i}");
                 if (i % 4 == 0)
                 {
-                    ReadOnlySequence<byte> badJson = StationFixtures.CreateChunkedSequence("{\"stationName\":\"A\",\"temperature\":1.0}\n{bad}\n", 5);
+                    ReadOnlySequence<byte> badJson = StationFixtures.CreateChunkedSequence(
+                        JsonlPayloadBuilder.MeasurementLine("A", 1.0) + "{bad}\n", 5);
                     Assert.IsTrue((await session.PushAsync(badJson, isCompleted: true)).TryGetError(out AggregationError err));
                     Assert.AreEqual(AggregationErrorCode.MalformedJson, err.Code);
                 }
                 else if (i % 4 == 1)
                 {
                     ReadOnlySequence<byte> capExceeded = StationFixtures.CreateChunkedSequence(
-                        "{\"stationName\":\"A\",\"temperature\":1.0}\n" +
-                        "{\"stationName\":\"B\",\"temperature\":2.0}\n" +
-                        "{\"stationName\":\"C\",\"temperature\":3.0}\n" +
-                        "{\"stationName\":\"D\",\"temperature\":4.0}\n", 7);
+                        JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0), ("C", 3.0), ("D", 4.0)]), 7);
                     Assert.IsTrue((await session.PushAsync(capExceeded, isCompleted: true)).TryGetError(out AggregationError err));
                     Assert.AreEqual(AggregationErrorCode.StationCapacityExceeded, err.Code);
                 }
@@ -113,7 +112,7 @@ public sealed class WeatherAggregationConcurrencyTests
                 else
                 {
                     ReadOnlySequence<byte> ok = StationFixtures.CreateChunkedSequence(
-                        $"{{\"stationName\":\"Healthy-{i}\",\"temperature\":12.5}}\n", 4);
+                        JsonlPayloadBuilder.MeasurementLine($"Healthy-{i}", 12.5), 4);
                     Assert.IsTrue((await session.PushAsync(ok, isCompleted: true)).TryGetValue(out _));
                     Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out AggregationSummary summary));
                     Assert.AreEqual(new AggregationSummary(1, 1), summary);
@@ -124,7 +123,7 @@ public sealed class WeatherAggregationConcurrencyTests
         await Task.WhenAll(tasks);
     }
 
-    [TestMethod(DisplayName = "Reused ArrayPool buffers from high-cardinality disposed sessions never leak stale keys or stats into subsequent small sessions.")]
+    [TestMethod(DisplayName = "Prevents stale key or stat leakage when reusing ArrayPool buffers across high-to-low cardinality sessions.")]
     public async Task ArrayPoolHygiene_HighToLowReuseCycles_ZeroStaleLeakage()
     {
         var services = new ServiceCollection();
@@ -140,7 +139,7 @@ public sealed class WeatherAggregationConcurrencyTests
         var bigSb = new StringBuilder();
         for (int s = 0; s < 550; s++)
         {
-            bigSb.Append($"{{\"stationName\":\"HeavyStation-{s:D4}\",\"temperature\":55.5}}\n");
+            JsonlPayloadBuilder.AppendMeasurement(bigSb, $"HeavyStation-{s:D4}", 55.5);
         }
         byte[] bigBytes = Encoding.UTF8.GetBytes(bigSb.ToString());
 
@@ -155,10 +154,12 @@ public sealed class WeatherAggregationConcurrencyTests
 
             await using (IWeatherAggregator smallSession = factory.Create($"small-{cycle}"))
             {
-                string smallPayload =
-                    "{\"stationName\":\"Tiny Alpha\",\"temperature\":1.0}\n" +
-                    "{\"stationName\":\"Tiny Beta\",\"temperature\":2.0}\n" +
-                    "{\"stationName\":\"Tiny Gamma\",\"temperature\":3.0}\n";
+                string smallPayload = JsonlPayloadBuilder.Measurements(
+                [
+                    ("Tiny Alpha", 1.0),
+                    ("Tiny Beta", 2.0),
+                    ("Tiny Gamma", 3.0),
+                ]);
                 Assert.IsTrue((await smallSession.PushAsync(StationFixtures.CreateChunkedSequence(smallPayload, 64), isCompleted: true)).TryGetValue(out _));
                 Assert.IsTrue((await smallSession.CompleteAsync()).TryGetValue(out AggregationSummary smallSummary));
                 Assert.AreEqual(new AggregationSummary(3, 3), smallSummary);
@@ -182,7 +183,7 @@ public sealed class WeatherAggregationConcurrencyTests
         }
     }
 
-    [TestMethod(DisplayName = "Concurrent Create() and explicit-ID sessions isolate every structured log event to its owning correlation ID.")]
+    [TestMethod(DisplayName = "Isolates every structured log event to its owning correlation ID across concurrent sessions.")]
     public async Task ConcurrentCorrelationIdAndLoggingIsolation_TagsEveryEventCorrectly()
     {
         var loggerFactory = new RecordingLoggerFactory();
@@ -203,7 +204,7 @@ public sealed class WeatherAggregationConcurrencyTests
                 string cid = session.CorrelationId;
                 observedAutoIds[i] = cid;
 
-                Assert.IsTrue((await session.PushAsync(StationFixtures.CreateChunkedSequence("{\"stationName\":\"A\",\"temperature\":1.0}\n", 64), isCompleted: true)).TryGetValue(out _));
+                Assert.IsTrue((await session.PushAsync(StationFixtures.CreateChunkedSequence(JsonlPayloadBuilder.MeasurementLine("A", 1.0), 64), isCompleted: true)).TryGetValue(out _));
                 Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out _));
                 Assert.IsTrue((await session.WriteResultsAsync(new Pipe().Writer)).TryGetValue(out _));
                 await session.DisposeAsync();
@@ -224,7 +225,7 @@ public sealed class WeatherAggregationConcurrencyTests
         }
     }
 
-    [TestMethod(DisplayName = "Independent DI containers isolate contrasting WsasCoreOptions concurrently without shared mutable static state.")]
+    [TestMethod(DisplayName = "Isolates contrasting WsasCoreOptions across independent DI containers concurrently without shared mutable state.")]
     public async Task IndependentContainers_ContrastingOptions_RemainCompletelyIsolated()
     {
         var servicesAway = new ServiceCollection();
@@ -251,9 +252,11 @@ public sealed class WeatherAggregationConcurrencyTests
         IWeatherAggregatorFactory fAway = pAway.GetRequiredService<IWeatherAggregatorFactory>();
         IWeatherAggregatorFactory fEven = pEven.GetRequiredService<IWeatherAggregatorFactory>();
 
-        string midpointPayload =
-            "{\"stationName\":\"A\",\"temperature\":0.0}\n" +
-            "{\"stationName\":\"A\",\"temperature\":0.1}\n";
+        string midpointPayload = JsonlPayloadBuilder.Measurements(
+        [
+            ("A", 0.0),
+            ("A", 0.1),
+        ]);
 
         Task<decimal> tAway = Task.Run(async () =>
         {

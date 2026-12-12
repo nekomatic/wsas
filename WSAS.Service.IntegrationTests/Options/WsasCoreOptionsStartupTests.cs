@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,38 +11,7 @@ namespace WSAS.Service.IntegrationTests.Options;
 [TestClass]
 public sealed class WsasCoreOptionsStartupTests
 {
-    private sealed class ExceptionCapturingLoggerProvider : ILoggerProvider
-    {
-        public ConcurrentQueue<Exception> LoggedExceptions { get; } = new();
-
-        public ILogger CreateLogger(string categoryName) => new CapturingLogger(LoggedExceptions);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CapturingLogger(ConcurrentQueue<Exception> loggedExceptions) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                LogLevel logLevel,
-                EventId eventId,
-                TState state,
-                Exception? exception,
-                Func<TState, Exception?, string> formatter)
-            {
-                if (exception is not null)
-                {
-                    loggedExceptions.Enqueue(exception);
-                }
-            }
-        }
-    }
-
-    [TestMethod(DisplayName = "Service startup binds custom Wsas:Core configuration values cleanly.")]
+    [TestMethod(DisplayName = "Binds custom Wsas:Core configuration values cleanly during service startup.")]
     public async Task ServiceStartup_BindsValidWsasCoreConfiguration()
     {
         var overrides = new Dictionary<string, string?>
@@ -65,7 +33,7 @@ public sealed class WsasCoreOptionsStartupTests
         Assert.AreEqual(128, options.FlushBatchSize);
     }
 
-    [TestMethod(DisplayName = "Service startup fails fast when Wsas:Core contains unparseable values.")]
+    [TestMethod(DisplayName = "Fails startup fast when Wsas:Core contains unparseable values.")]
     [DataRow("MaxLineBytes", "2kb")]
     [DataRow("InitialCapacity", "many")]
     [DataRow("RoundingMode", "Bankers")]
@@ -74,7 +42,7 @@ public sealed class WsasCoreOptionsStartupTests
         AssertStartupFailsWith<InvalidOperationException>(key, rawValue);
     }
 
-    [TestMethod(DisplayName = "Service startup fails fast via ValidateOnStart when Wsas:Core values are out of range.")]
+    [TestMethod(DisplayName = "Fails startup fast via ValidateOnStart when Wsas:Core values are out of range.")]
     [DataRow("MaxLineBytes", "64")]
     [DataRow("MaxUniqueStations", "0")]
     [DataRow("FlushBatchSize", "0")]

@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WSAS.Common.Abstractions;
 using WSAS.Service.IntegrationTests.Infrastructure;
@@ -35,7 +38,7 @@ public sealed class AuthenticationPipelineTests
         }
     }
 
-    [TestMethod(DisplayName = "Service fails closed at startup in Production when Authentication:ApiKey is empty.")]
+    [TestMethod(DisplayName = "Fails closed at startup in Production when Authentication:ApiKey is empty.")]
     public void ServiceStartup_FailsClosedWhenApiKeyIsEmptyInProduction()
     {
         var overrides = new Dictionary<string, string?>
@@ -47,7 +50,7 @@ public sealed class AuthenticationPipelineTests
         Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
     }
 
-    [TestMethod(DisplayName = "All routes reject missing, empty, invalid, and duplicate X-Api-Key headers with 401 ProblemDetails.")]
+    [TestMethod(DisplayName = "Rejects missing, empty, invalid, and duplicate X-Api-Key headers with 401 ProblemDetails across all routes.")]
     public async Task Endpoints_Return401ForInvalidAuthentication()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -62,7 +65,10 @@ public sealed class AuthenticationPipelineTests
         // Missing header on POST /api/weather/aggregate
         using var noKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate")
         {
-            Content = new StringContent("{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n", Encoding.UTF8, "application/x-ndjson"),
+            Content = new StringContent(
+                JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
+                Encoding.UTF8,
+                "application/x-ndjson"),
         };
         using HttpResponseMessage noKeyResp = await client.SendAsync(noKeyReq);
         Assert.AreEqual(HttpStatusCode.Unauthorized, noKeyResp.StatusCode);
@@ -72,7 +78,10 @@ public sealed class AuthenticationPipelineTests
         // Wrong key
         using var wrongKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate")
         {
-            Content = new StringContent("{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n", Encoding.UTF8, "application/x-ndjson"),
+            Content = new StringContent(
+                JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
+                Encoding.UTF8,
+                "application/x-ndjson"),
         };
         wrongKeyReq.Headers.Add("X-Api-Key", "wrong-key");
         using HttpResponseMessage wrongKeyResp = await client.SendAsync(wrongKeyReq);
@@ -96,7 +105,7 @@ public sealed class AuthenticationPipelineTests
         Assert.AreEqual(HttpStatusCode.Unauthorized, unknownResp.StatusCode);
     }
 
-    [TestMethod(DisplayName = "Valid X-Api-Key grants access to health endpoint and returns 200 JSON.")]
+    [TestMethod(DisplayName = "Grants access to health endpoint and returns 200 JSON when X-Api-Key is valid.")]
     public async Task HealthEndpoint_Returns200WithValidApiKey()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -110,7 +119,7 @@ public sealed class AuthenticationPipelineTests
         Assert.AreEqual("healthy", doc.RootElement.GetProperty("status").GetString());
     }
 
-    [TestMethod(DisplayName = "Unauthorized POST requests short-circuit before creating any IWeatherAggregator session.")]
+    [TestMethod(DisplayName = "Short-circuits unauthorized POST requests before creating any IWeatherAggregator session.")]
     public async Task UnauthorizedRequest_DoesNotInvokeAggregatorFactory()
     {
         CountingAggregatorFactory? countingFactory = null;
@@ -146,7 +155,10 @@ public sealed class AuthenticationPipelineTests
         using HttpClient client = customFactory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate")
         {
-            Content = new StringContent("{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n", Encoding.UTF8, "application/x-ndjson"),
+            Content = new StringContent(
+                JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
+                Encoding.UTF8,
+                "application/x-ndjson"),
         };
         request.Headers.Add("X-Api-Key", "invalid-key");
 
@@ -156,7 +168,7 @@ public sealed class AuthenticationPipelineTests
         Assert.AreEqual(0, countingFactory?.CreateCount ?? 0);
     }
 
-    [TestMethod(DisplayName = "Authentication middleware short-circuits 401 immediately on 10 GB Content-Length request before reading any body bytes.")]
+    [TestMethod(DisplayName = "Short-circuits with 401 immediately on unauthorized 10 GB Content-Length request before reading body bytes.")]
     public async Task UnauthorizedTenGigabyteHeaderOnlyRequest_Returns401ImmediatelyWithoutReadingBody()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -185,5 +197,64 @@ public sealed class AuthenticationPipelineTests
 
         Assert.IsNotNull(statusLine);
         StringAssert.StartsWith(statusLine, "HTTP/1.1 401");
+    }
+
+    [TestMethod(DisplayName = "Accepts custom configured authentication header and rejects default X-Api-Key header with 401.")]
+    public async Task CustomHeaderName_AcceptsConfiguredHeaderAndRejectsDefault()
+    {
+        var overrides = new Dictionary<string, string?>
+        {
+            ["Authentication:HeaderName"] = "X-Custom-Wsas-Key",
+        };
+
+        await using var factory = new WsasWebApplicationFactory(overrides);
+        using HttpClient client = factory.CreateClient();
+
+        using var defaultHeaderReq = new HttpRequestMessage(HttpMethod.Get, "/health");
+        defaultHeaderReq.Headers.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
+        using HttpResponseMessage defaultHeaderResp = await client.SendAsync(defaultHeaderReq);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, defaultHeaderResp.StatusCode);
+
+        using var customHeaderReq = new HttpRequestMessage(HttpMethod.Get, "/health");
+        customHeaderReq.Headers.Add("X-Custom-Wsas-Key", WsasWebApplicationFactory.DefaultTestApiKey);
+        using HttpResponseMessage customHeaderResp = await client.SendAsync(customHeaderReq);
+        Assert.AreEqual(HttpStatusCode.OK, customHeaderResp.StatusCode);
+    }
+
+    [TestMethod(DisplayName = "Fails startup fast when Authentication:HeaderName is explicitly blank.")]
+    public void ServiceStartup_FailsFastWhenHeaderNameIsBlank()
+    {
+        var overrides = new Dictionary<string, string?>
+        {
+            ["Authentication:HeaderName"] = "   ",
+        };
+        var loggerProvider = new ExceptionCapturingLoggerProvider();
+
+        using var baseFactory = new WsasWebApplicationFactory(overrides);
+        using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider));
+        });
+
+        Exception? thrown = null;
+        try
+        {
+            using HttpClient _ = factory.CreateClient();
+            Assert.Fail("Expected startup to fail with OptionsValidationException for blank HeaderName.");
+        }
+        catch (Exception ex)
+        {
+            thrown = ex;
+        }
+
+        if (thrown is OptionsValidationException)
+        {
+            return;
+        }
+
+        Assert.IsInstanceOfType<ObjectDisposedException>(thrown, $"Unexpected startup exception: {thrown}");
+        Assert.IsTrue(
+            loggerProvider.LoggedExceptions.Any(e => e is OptionsValidationException),
+            "Expected Host to log OptionsValidationException for blank HeaderName.");
     }
 }

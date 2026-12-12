@@ -13,17 +13,21 @@ internal static class StressCliCommandFactory
 
     public static RootCommand BuildRootCommand()
     {
-        Option<string> stationsFileOption = new("--stations-file", "-f")
+        Option<string?> stationsFileOption = new("--stations-file", "-f")
         {
-            Description = "Path to the UTF-8 stations file (e.g., stations.txt).",
-            Required = true,
+            Description = "Optional path to an external UTF-8 stations file. Omit to use the baked-in stations.txt dataset.",
         };
         stationsFileOption.Validators.Add(result =>
         {
-            string? path = result.GetValueOrDefault<string>();
+            string? path = result.GetValueOrDefault<string?>();
+            if (path is null)
+            {
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(path))
             {
-                result.AddError("--stations-file must be a non-empty file path.");
+                result.AddError("--stations-file must be a non-empty file path when specified.");
             }
             else if (!File.Exists(path))
             {
@@ -33,7 +37,7 @@ internal static class StressCliCommandFactory
 
         Option<int> rawStationsOption = new("--raw-stations", "-r")
         {
-            Description = "Number of raw station entries to randomly select from --stations-file per session.",
+            Description = "Number of raw station entries to randomly select per session from the stations dataset.",
             Required = true,
         };
         rawStationsOption.Validators.Add(result =>
@@ -122,7 +126,7 @@ internal static class StressCliCommandFactory
         rootCommand.SetAction(async (parseResult, cancellationToken) =>
         {
             StressRunOptions options = new(
-                StationsFile: parseResult.GetRequiredValue(stationsFileOption),
+                StationsFile: parseResult.GetValue(stationsFileOption),
                 RawStations: parseResult.GetRequiredValue(rawStationsOption),
                 Sessions: parseResult.GetValue(sessionsOption),
                 Items: parseResult.GetValue(itemsOption),

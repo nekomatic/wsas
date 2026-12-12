@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using WSAS.Service.IntegrationTests.Infrastructure;
 
-namespace WSAS.Service.IntegrationTests.Http;
+namespace WSAS.Service.IntegrationTests.Endpoints;
 
 [TestClass]
 public sealed class WeatherAggregationEndpointTests
@@ -38,19 +38,21 @@ public sealed class WeatherAggregationEndpointTests
         }
     }
 
-    [TestMethod(DisplayName = "POST aggregate streams Content-Length JSONL and returns sorted Camel Case JSONL results.")]
+    [TestMethod(DisplayName = "Streams Content-Length JSONL and returns sorted Camel Case JSONL results.")]
     public async Task Aggregate_ContentLength_ReturnsSortedCamelCaseJsonl()
     {
         await using var factory = new WsasWebApplicationFactory();
         using HttpClient client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
 
-        string input = string.Join('\n',
-            "{\"stationName\":\"rio de janeiro\",\"temperature\":25.5}",
-            "{\"stationName\":\"st. john's\",\"temperature\":-2.0}",
-            "{\"stationName\":\"HAMBURG\",\"temperature\":12.0}",
-            "{\"stationName\":\"ST. JOHN'S\",\"temperature\":4.0}",
-            "{\"stationName\":\"hamburg\",\"temperature\":34.2}") + "\n";
+        string input = JsonlPayloadBuilder.Measurements(
+        [
+            (BakedStations.RioDeJaneiroLower, 25.5),
+            (BakedStations.StJohnsLower, -2.0),
+            (BakedStations.HamburgUpper, 12.0),
+            (BakedStations.StJohnsUpper, 4.0),
+            (BakedStations.HamburgLower, 34.2),
+        ]);
 
         using var content = new StringContent(input, Encoding.UTF8, "application/x-ndjson");
         using HttpResponseMessage response = await client.PostAsync("/api/weather/aggregate", content);
@@ -63,33 +65,36 @@ public sealed class WeatherAggregationEndpointTests
 
         string[] expected =
         [
-            "{\"stationName\":\"Hamburg\",\"min\":12.0,\"mean\":23.1,\"max\":34.2}",
-            "{\"stationName\":\"Rio De Janeiro\",\"min\":25.5,\"mean\":25.5,\"max\":25.5}",
-            "{\"stationName\":\"St. John's\",\"min\":-2.0,\"mean\":1.0,\"max\":4.0}",
+            JsonlPayloadBuilder.Aggregate("Hamburg", 12.0, 23.1, 34.2),
+            JsonlPayloadBuilder.Aggregate("Rio De Janeiro", 25.5, 25.5, 25.5),
+            JsonlPayloadBuilder.Aggregate("St. John's", -2.0, 1.0, 4.0),
         ];
         CollectionAssert.AreEqual(expected, lines);
     }
 
-    [TestMethod(DisplayName = "POST aggregate handles chunked transfer encoding with small arbitrary splits and no trailing newline.")]
+    [TestMethod(DisplayName = "Handles chunked transfer encoding with small arbitrary splits and no trailing newline.")]
     public async Task Aggregate_ChunkedWithoutTrailingNewline_ReturnsExpectedJsonl()
     {
         await using var factory = new WsasWebApplicationFactory();
         using HttpClient client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
 
-        byte[] utf8Payload = Encoding.UTF8.GetBytes(
-            "{\"stationName\":\"reykjavík\",\"temperature\":-1.5}\n" +
-            "{\"stationName\":\"REYKJAVÍK\",\"temperature\":2.5}");
+        byte[] utf8Payload = Encoding.UTF8.GetBytes(JsonlPayloadBuilder.Measurements(
+            [
+                (BakedStations.ReykjavikLower, -1.5),
+                (BakedStations.ReykjavikUpper, 2.5),
+            ],
+            trailingNewline: false));
 
         using var chunked = new ChunkedPushContent(utf8Payload, chunkSize: 7);
         using HttpResponseMessage response = await client.PostAsync("/api/weather/aggregate", chunked);
 
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         string body = await response.Content.ReadAsStringAsync();
-        Assert.AreEqual("{\"stationName\":\"Reykjavík\",\"min\":-1.5,\"mean\":0.5,\"max\":2.5}\n", body);
+        Assert.AreEqual(JsonlPayloadBuilder.AggregateLine("Reykjavík", -1.5, 0.5, 2.5), body);
     }
 
-    [TestMethod(DisplayName = "POST aggregate returns 200 OK with empty response body for empty or EOL-only streams.")]
+    [TestMethod(DisplayName = "Returns 200 OK with empty response body when stream is empty or EOL-only.")]
     public async Task Aggregate_EmptyOrEolOnlyStream_ReturnsEmpty200()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -105,7 +110,7 @@ public sealed class WeatherAggregationEndpointTests
         Assert.AreEqual(string.Empty, await eolResp.Content.ReadAsStringAsync());
     }
 
-    [TestMethod(DisplayName = "POST aggregate returns 400 ProblemDetails with lineNumber on malformed JSON or invalid temperature.")]
+    [TestMethod(DisplayName = "Returns 400 ProblemDetails with lineNumber when JSON is malformed or temperature is invalid.")]
     public async Task Aggregate_InvalidRecord_Returns400ProblemDetails()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -113,7 +118,7 @@ public sealed class WeatherAggregationEndpointTests
         client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
 
         string payload =
-            "{\"stationName\":\"Hamburg\",\"temperature\":10.0}\n" +
+            JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 10.0) +
             "{\"stationName\":\"Hamburg\",\"temperature\":10}\n";
 
         using HttpResponseMessage response = await client.PostAsync(
@@ -127,7 +132,7 @@ public sealed class WeatherAggregationEndpointTests
         Assert.AreEqual(2L, doc.RootElement.GetProperty("lineNumber").GetInt64());
     }
 
-    [TestMethod(DisplayName = "POST aggregate returns 413 when line exceeds MaxLineBytes and 422 when unique stations exceed MaxUniqueStations.")]
+    [TestMethod(DisplayName = "Returns 413 when line exceeds MaxLineBytes and 422 when unique stations exceed MaxUniqueStations.")]
     public async Task Aggregate_ConfiguredLimits_Return413And422()
     {
         var overrides = new Dictionary<string, string?>
@@ -141,23 +146,25 @@ public sealed class WeatherAggregationEndpointTests
         using HttpClient client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
 
-        string tooLongLine = $"{{\"stationName\":\"{new string('S', 110)}\",\"temperature\":1.0}}\n";
+        string tooLongLine = JsonlPayloadBuilder.MeasurementLine(new string('S', 110), 1.0);
         using HttpResponseMessage tooLongResp = await client.PostAsync(
             "/api/weather/aggregate",
             new StringContent(tooLongLine, Encoding.UTF8, "application/x-ndjson"));
         Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, tooLongResp.StatusCode);
 
-        string tooManyStations =
-            "{\"stationName\":\"A\",\"temperature\":1.0}\n" +
-            "{\"stationName\":\"B\",\"temperature\":2.0}\n" +
-            "{\"stationName\":\"C\",\"temperature\":3.0}\n";
+        string tooManyStations = JsonlPayloadBuilder.Measurements(
+        [
+            ("A", 1.0),
+            ("B", 2.0),
+            ("C", 3.0),
+        ]);
         using HttpResponseMessage capacityResp = await client.PostAsync(
             "/api/weather/aggregate",
             new StringContent(tooManyStations, Encoding.UTF8, "application/x-ndjson"));
         Assert.AreEqual(HttpStatusCode.UnprocessableEntity, capacityResp.StatusCode);
     }
 
-    [TestMethod(DisplayName = "Concurrent HTTP POST requests execute in complete isolation without cross-request corruption.")]
+    [TestMethod(DisplayName = "Executes concurrent HTTP POST requests in complete isolation without cross-request corruption.")]
     public async Task Aggregate_ConcurrentRequests_RemainIsolated()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -169,9 +176,11 @@ public sealed class WeatherAggregationEndpointTests
             string station = $"Station_{i}";
             double t1 = -10.0 - i;
             double t2 = 10.0 + i;
-            string payload = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"{{\"stationName\":\"{station.ToLowerInvariant()}\",\"temperature\":{t1:F1}}}\n{{\"stationName\":\"{station.ToUpperInvariant()}\",\"temperature\":{t2:F1}}}\n");
+            string payload = JsonlPayloadBuilder.Measurements(
+            [
+                (station.ToLowerInvariant(), t1),
+                (station.ToUpperInvariant(), t2),
+            ]);
 
             using HttpResponseMessage response = await client.PostAsync(
                 "/api/weather/aggregate",
@@ -179,9 +188,7 @@ public sealed class WeatherAggregationEndpointTests
 
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             string body = await response.Content.ReadAsStringAsync();
-            string expected = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"{{\"stationName\":\"{station}\",\"min\":{t1:F1},\"mean\":0.0,\"max\":{t2:F1}}}\n");
+            string expected = JsonlPayloadBuilder.AggregateLine(station, t1, 0.0, t2);
             Assert.AreEqual(expected, body);
         }).ToArray();
 

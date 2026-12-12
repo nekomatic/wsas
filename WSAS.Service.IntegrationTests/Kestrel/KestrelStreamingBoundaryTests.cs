@@ -11,8 +11,8 @@ public sealed class KestrelStreamingBoundaryTests
     private sealed class LargeChunkedJsonlContent : HttpContent
     {
         private readonly long _targetBytes;
-        private readonly byte[] _recordHamburg = "{\"stationName\":\"hamburg\",\"temperature\":10.0}\n"u8.ToArray();
-        private readonly byte[] _recordBerlin = "{\"stationName\":\"BERLIN\",\"temperature\":-20.0}\n"u8.ToArray();
+        private readonly byte[] _recordHamburg = JsonlPayloadBuilder.MeasurementLineUtf8(BakedStations.HamburgLower, 10.0);
+        private readonly byte[] _recordBerlin = JsonlPayloadBuilder.MeasurementLineUtf8(BakedStations.BerlinUpper, -20.0);
 
         public LargeChunkedJsonlContent(long targetBytes)
         {
@@ -53,7 +53,7 @@ public sealed class KestrelStreamingBoundaryTests
         }
     }
 
-    [TestMethod(DisplayName = "Real Kestrel over loopback TCP accepts chunked JSONL streams exceeding 30 MB default limit.")]
+    [TestMethod(DisplayName = "Accepts chunked JSONL streams exceeding 30 MB default limit over loopback Kestrel.")]
     public async Task Kestrel_StreamExceeding30Mb_SucceedsOverLoopbackTcp()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -75,13 +75,13 @@ public sealed class KestrelStreamingBoundaryTests
 
         string[] expected =
         [
-            "{\"stationName\":\"Berlin\",\"min\":-20.0,\"mean\":-20.0,\"max\":-20.0}",
-            "{\"stationName\":\"Hamburg\",\"min\":10.0,\"mean\":10.0,\"max\":10.0}",
+            JsonlPayloadBuilder.Aggregate("Berlin", -20.0, -20.0, -20.0),
+            JsonlPayloadBuilder.Aggregate("Hamburg", 10.0, 10.0, 10.0),
         ];
         CollectionAssert.AreEqual(expected, lines);
     }
 
-    [TestMethod(DisplayName = "Real Kestrel recovers cleanly after a client aborts a TCP upload mid-stream.")]
+    [TestMethod(DisplayName = "Recovers cleanly over loopback Kestrel after a client aborts a TCP upload mid-stream.")]
     public async Task Kestrel_MidStreamClientDisconnect_DoesNotAffectSubsequentRequests()
     {
         await using var factory = new WsasWebApplicationFactory();
@@ -95,12 +95,14 @@ public sealed class KestrelStreamingBoundaryTests
             await tcp.ConnectAsync(baseAddress.Host, baseAddress.Port);
             await using NetworkStream stream = tcp.GetStream();
 
+            string partialPayload = JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0);
+            int partialSize = Encoding.UTF8.GetByteCount(partialPayload);
             string partialHttpRequest =
                 $"POST /api/weather/aggregate HTTP/1.1\r\n" +
                 $"Host: {baseAddress.Authority}\r\n" +
                 $"X-Api-Key: {WsasWebApplicationFactory.DefaultTestApiKey}\r\n" +
                 $"Transfer-Encoding: chunked\r\n\r\n" +
-                $"2C\r\n{{\"stationName\":\"Hamburg\",\"temperature\":12.0}}\n\r\n";
+                $"{partialSize:X}\r\n{partialPayload}\r\n";
 
             byte[] bytes = Encoding.ASCII.GetBytes(partialHttpRequest);
             await stream.WriteAsync(bytes);
@@ -113,14 +115,15 @@ public sealed class KestrelStreamingBoundaryTests
 
         using HttpResponseMessage followUp = await client.PostAsync(
             "/api/weather/aggregate",
-            new StringContent("{\"stationName\":\"oslo\",\"temperature\":-5.0}\n", Encoding.UTF8, "application/x-ndjson"));
+            new StringContent(JsonlPayloadBuilder.MeasurementLine(BakedStations.OsloLower, -5.0), Encoding.UTF8, "application/x-ndjson"));
 
         Assert.AreEqual(HttpStatusCode.OK, followUp.StatusCode);
-        Assert.AreEqual("{\"stationName\":\"Oslo\",\"min\":-5.0,\"mean\":-5.0,\"max\":-5.0}\n",
+        Assert.AreEqual(
+            JsonlPayloadBuilder.AggregateLine("Oslo", -5.0, -5.0, -5.0),
             await followUp.Content.ReadAsStringAsync());
     }
 
-    [TestMethod(DisplayName = "Real Kestrel rejects requests exceeding configured Wsas:Streaming:MaxRequestBodyBytes with 413.")]
+    [TestMethod(DisplayName = "Rejects requests exceeding configured Wsas:Streaming:MaxRequestBodyBytes with 413 over loopback Kestrel.")]
     public async Task Kestrel_StreamExceedingConfiguredMaxRequestBodyBytes_Returns413()
     {
         var overrides = new Dictionary<string, string?>
@@ -141,7 +144,7 @@ public sealed class KestrelStreamingBoundaryTests
         Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
     }
 
-    [TestMethod(DisplayName = "Real Kestrel terminates a stalled chunked body below configured MinRequestBodyDataRate.")]
+    [TestMethod(DisplayName = "Terminates a stalled chunked body below configured MinRequestBodyDataRate over loopback Kestrel.")]
     public async Task Kestrel_StalledRequestBodyBelowMinDataRate_TimesOut()
     {
         var overrides = new Dictionary<string, string?>
@@ -160,8 +163,8 @@ public sealed class KestrelStreamingBoundaryTests
         await tcp.ConnectAsync(baseAddress.Host, baseAddress.Port);
         await using NetworkStream stream = tcp.GetStream();
 
-        const string chunkPayload = "{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n";
-        int chunkSize = Encoding.ASCII.GetByteCount(chunkPayload);
+        string chunkPayload = JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0);
+        int chunkSize = Encoding.UTF8.GetByteCount(chunkPayload);
         string partialChunkedRequest =
             $"POST /api/weather/aggregate HTTP/1.1\r\n" +
             $"Host: {baseAddress.Authority}\r\n" +

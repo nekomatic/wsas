@@ -11,7 +11,7 @@ namespace WSAS.Tests.Core.Internal.Storage;
 [TestClass]
 public sealed class StationAccumulatorFactoryTests
 {
-    [TestMethod(DisplayName = "Create returns isolated IStationAccumulator instances honoring configured WsasCoreOptions.")]
+    [TestMethod(DisplayName = "Returns isolated IStationAccumulator instances honoring configured WsasCoreOptions.")]
     public void Create_ReturnsIsolatedConfiguredInstances()
     {
         IOptions<WsasCoreOptions> options = MSOptions.Create(new WsasCoreOptions

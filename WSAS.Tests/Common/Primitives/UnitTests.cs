@@ -5,7 +5,7 @@ namespace WSAS.Tests.Common.Primitives;
 [TestClass]
 public sealed class UnitTests
 {
-    [TestMethod(DisplayName = "Equals returns true for all Unit instances and ignores non-Unit objects.")]
+    [TestMethod(DisplayName = "Returns true for all Unit instances and false for non-Unit objects when comparing equality.")]
     public void Equals_AllInstancesEqual()
     {
         Unit a = Unit.Value;
@@ -19,7 +19,7 @@ public sealed class UnitTests
         Assert.IsFalse(a.Equals(null));
     }
 
-    [TestMethod(DisplayName = "GetHashCode and ToString return deterministic zero hash and unit notation.")]
+    [TestMethod(DisplayName = "Returns deterministic zero hash code and unit notation from GetHashCode and ToString.")]
     public void GetHashCodeAndToString_ReturnExpectedValues()
     {
         Assert.AreEqual(0, Unit.Value.GetHashCode());

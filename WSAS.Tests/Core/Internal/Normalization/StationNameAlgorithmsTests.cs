@@ -9,7 +9,7 @@ namespace WSAS.Tests.Core.Internal.Normalization;
 [TestClass]
 public sealed class StationNameAlgorithmsTests
 {
-    [TestMethod(DisplayName = "TryToCamelCase normalizes specification examples and all 106 station groups (636 variants) accurately.")]
+    [TestMethod(DisplayName = "Normalizes specification examples and all baked-in station fixture variants to Camel Case accurately.")]
     public void TryToCamelCase_AllStationFixtureVariants_MatchExpectedCamelCase()
     {
         foreach (StationFixtureGroup group in StationFixtures.AllGroups)
@@ -25,7 +25,7 @@ public sealed class StationNameAlgorithmsTests
         }
     }
 
-    [TestMethod(DisplayName = "TryFoldToUtf8 and ComputeHash produce identical folded keys and hashes across all 6 variants of each station.")]
+    [TestMethod(DisplayName = "Produces identical folded keys and hashes across all 6 variants of each station.")]
     public void TryFoldToUtf8AndComputeHash_AllStationVariants_FoldIdentically()
     {
         const ulong seed = 0x1234_5678_9ABC_DEF0UL;
@@ -60,7 +60,7 @@ public sealed class StationNameAlgorithmsTests
         }
     }
 
-    [TestMethod(DisplayName = "ComputeHash is deterministic for identical seeds and varies across distinct seeds.")]
+    [TestMethod(DisplayName = "Computes deterministic hashes for identical seeds and distinct hashes across different seeds.")]
     public void ComputeHash_DeterministicPerSeedAndDiffersAcrossSeeds()
     {
         byte[] key = Encoding.UTF8.GetBytes("st. john's");
@@ -73,7 +73,7 @@ public sealed class StationNameAlgorithmsTests
         Assert.AreNotEqual(h1, h3);
     }
 
-    [TestMethod(DisplayName = "TryToCamelCase preserves apostrophes inside words while capitalizing letters after leading apostrophe or hyphens.")]
+    [TestMethod(DisplayName = "Preserves apostrophes inside words while capitalizing letters after leading apostrophes or hyphens.")]
     [DataRow("st. john's", "St. John's")]
     [DataRow("ST. JOHN'S", "St. John's")]
     [DataRow("o'hare", "O'hare")]
@@ -89,7 +89,7 @@ public sealed class StationNameAlgorithmsTests
         Assert.AreEqual(expected, actual);
     }
 
-    [TestMethod(DisplayName = "TryFoldToUtf8 and TryToCamelCase normalize individual whitespace characters 1-to-1 to ASCII space without collapsing or trimming.")]
+    [TestMethod(DisplayName = "Normalizes individual whitespace characters 1-to-1 to ASCII space without collapsing or trimming.")]
     [DataRow("new   york", "New   York", "new   york")]
     [DataRow("\thamburg ", " Hamburg ", " hamburg ")]
     [DataRow("new\t \u00A0york", "New   York", "new   york")]
@@ -114,7 +114,7 @@ public sealed class StationNameAlgorithmsTests
         Assert.AreEqual(expectedFolded, Encoding.UTF8.GetString(foldedBuffer[..foldedLen]));
     }
 
-    [TestMethod(DisplayName = "TryFoldToUtf8 treats distinct whitespace-only lengths as distinct keys.")]
+    [TestMethod(DisplayName = "Treats distinct whitespace-only lengths as distinct folded keys.")]
     public void WhitespaceOnlyKeys_DistinctLengthsProduceDistinctFoldedBytes()
     {
         Span<byte> buf1 = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
@@ -128,7 +128,7 @@ public sealed class StationNameAlgorithmsTests
         Assert.IsFalse(buf1[..len1].SequenceEqual(buf2[..len2]));
     }
 
-    [TestMethod(DisplayName = "ValidateByteLength, TryFoldToUtf8, and TryToCamelCase enforce exact 1..100 UTF-8 byte boundaries.")]
+    [TestMethod(DisplayName = "Enforces exact 1..100 UTF-8 byte boundaries across validation, folding, and Camel Case normalization.")]
     public void ByteLengthBoundaries_EnforceOneToHundredUtf8Bytes()
     {
         Span<byte> foldBuf = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
@@ -166,7 +166,7 @@ public sealed class StationNameAlgorithmsTests
         }
     }
 
-    [TestMethod(DisplayName = "TryFoldToUtf8 and TryToCamelCase reject malformed UTF-8 byte sequences with InvalidStationName.")]
+    [TestMethod(DisplayName = "Rejects malformed UTF-8 byte sequences with InvalidStationName when folding or normalizing.")]
     public void MalformedUtf8Sequences_ReturnInvalidStationName()
     {
         Span<byte> foldBuf = stackalloc byte[StationNameAlgorithms.MaxFoldedByteBufferSize];
@@ -189,7 +189,7 @@ public sealed class StationNameAlgorithmsTests
         }
     }
 
-    [TestMethod(DisplayName = "TryFoldToUtf8 and TryToCamelCase handle 4-byte supplementary UTF-8 letters across surrogate pairs cleanly.")]
+    [TestMethod(DisplayName = "Handles 4-byte supplementary UTF-8 letters across surrogate pairs cleanly when folding or normalizing.")]
     public void SupplementaryUtf8Runes_FoldAndCamelCaseCleanly()
     {
         // U+10437 DESERET SMALL LETTER YEE -> uppercase U+1040F DESERET CAPITAL LETTER YEE (4 UTF-8 bytes, 2 UTF-16 chars).
@@ -206,7 +206,7 @@ public sealed class StationNameAlgorithmsTests
         Assert.AreEqual("\U00010437\U00010437 \U00010437", Encoding.UTF8.GetString(foldBuf[..foldedLen]));
     }
 
-    [TestMethod(DisplayName = "TryFoldToUtf8 returns UnexpectedFailure when destination buffer has fewer than 256 bytes.")]
+    [TestMethod(DisplayName = "Returns UnexpectedFailure when folding destination buffer has fewer than 256 bytes.")]
     public void TryFoldToUtf8_UndersizedBuffer_ReturnsUnexpectedFailure()
     {
         Span<byte> small = stackalloc byte[255];

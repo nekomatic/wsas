@@ -15,7 +15,7 @@ namespace WSAS.Tests.Core.Internal.Storage;
 [TestClass]
 public sealed class StationAccumulatorTests
 {
-    [TestMethod(DisplayName = "TryRecord folds all 636 station fixture variants into 106 uniquely named ordinal-sorted results.")]
+    [TestMethod(DisplayName = "Folds all baked-in station fixture variants into uniquely named ordinal-sorted results.")]
     public void TryRecord_AllStationFixtures_AggregatesToUniqueSortedStations()
     {
         var options = new WsasCoreOptions { InitialCapacity = 16, MaxUniqueStations = 1_000 };
@@ -60,7 +60,7 @@ public sealed class StationAccumulatorTests
         }
     }
 
-    [TestMethod(DisplayName = "TryRecord keeps every distinct station separate under total 64-bit hash collision.")]
+    [TestMethod(DisplayName = "Keeps every distinct station separate under total 64-bit hash collision.")]
     public void TryRecord_Constant64BitHashCollision_KeepsEveryStationDistinct()
     {
         var collisionNormalizer = new CustomHashNormalizer((_, _) => 0xDEAD_BEEF_CAFE_BABEUL);
@@ -96,7 +96,7 @@ public sealed class StationAccumulatorTests
         }
     }
 
-    [TestMethod(DisplayName = "TryRecord resolves bucket-mask wrap-around collisions before and after GrowBuckets rehash.")]
+    [TestMethod(DisplayName = "Resolves bucket-mask wrap-around collisions before and after GrowBuckets rehash.")]
     public void TryRecord_BucketMaskWrapAroundAndRehash_PreservesAllEntries()
     {
         // InitialCapacity = 4 -> 8 buckets (_bucketMask = 7). Assign distinct hashes whose low bits all hit bucket 7.
@@ -129,7 +129,7 @@ public sealed class StationAccumulatorTests
         }
     }
 
-    [TestMethod(DisplayName = "TryRecord maintains exact stats and uniqueness across repeated slot, bucket, and arena resizes from InitialCapacity 1.")]
+    [TestMethod(DisplayName = "Maintains exact stats and uniqueness across repeated slot, bucket, and arena resizes from InitialCapacity 1.")]
     public void TryRecord_MultipleResizesFromCapacityOne_MatchesReferenceDictionary()
     {
         var options = new WsasCoreOptions { InitialCapacity = 1, MaxUniqueStations = 2_000 };
@@ -168,7 +168,7 @@ public sealed class StationAccumulatorTests
         }
     }
 
-    [TestMethod(DisplayName = "TryRecord enforces MaxUniqueStations on new stations while accepting additional measurements for existing stations.")]
+    [TestMethod(DisplayName = "Enforces MaxUniqueStations on new stations while accepting additional measurements for existing stations.")]
     public void TryRecord_AtMaxUniqueStations_RejectsNewAndAcceptsExisting()
     {
         var options = new WsasCoreOptions { InitialCapacity = 2, MaxUniqueStations = 3 };
@@ -190,7 +190,7 @@ public sealed class StationAccumulatorTests
         Assert.AreEqual(3, accumulator.Count);
     }
 
-    [TestMethod(DisplayName = "TryMergeFrom combines overlapping and disjoint stations across distinct seeds and validates capacity and state.")]
+    [TestMethod(DisplayName = "Combines overlapping and disjoint stations across distinct seeds while enforcing capacity and state guards.")]
     public void TryMergeFrom_CombinesAcrossSeedsAndEnforcesGuards()
     {
         var options = new WsasCoreOptions { InitialCapacity = 2, MaxUniqueStations = 4 };
@@ -233,7 +233,7 @@ public sealed class StationAccumulatorTests
         Assert.AreEqual(AggregationErrorCode.InvalidState, compatErr.Code);
     }
 
-    [TestMethod(DisplayName = "TryRecord leaves Count unchanged on invalid temperature or station name and returns empty results when empty.")]
+    [TestMethod(DisplayName = "Leaves Count unchanged on invalid temperature or station name and returns empty results when empty.")]
     public void TryRecord_ValidationFailuresAndEmptyAccumulator_BehaveSafely()
     {
         using var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions());
@@ -250,7 +250,7 @@ public sealed class StationAccumulatorTests
         Assert.AreEqual(0, accumulator.Count);
     }
 
-    [TestMethod(DisplayName = "Dispose releases resources idempotently and rejects subsequent TryRecord, TryMergeFrom, and BuildSortedResults calls.")]
+    [TestMethod(DisplayName = "Releases resources idempotently on Dispose and rejects subsequent calls with InvalidState.")]
     public void Dispose_IsIdempotentAndTransitionsToInvalidState()
     {
         var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions());
@@ -270,7 +270,7 @@ public sealed class StationAccumulatorTests
         Assert.AreEqual(AggregationErrorCode.InvalidState, buildErr.Code);
     }
 
-    [TestMethod(DisplayName = "TryRecord performs zero heap allocations in steady state across 20,000 ASCII and UTF-8 measurements.")]
+    [TestMethod(DisplayName = "Performs zero heap allocations in steady state across 20,000 ASCII and UTF-8 measurements.")]
     public void TryRecord_SteadyStateExistingStations_AllocatesZeroManagedBytes()
     {
         using var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions { InitialCapacity = 16 });

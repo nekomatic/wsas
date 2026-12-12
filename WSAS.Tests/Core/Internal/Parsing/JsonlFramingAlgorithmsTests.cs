@@ -33,7 +33,7 @@ public sealed class JsonlFramingAlgorithmsTests
         }
     }
 
-    [TestMethod(DisplayName = "ProcessChunk handles empty and EOL-only payloads without dispatching any records.")]
+    [TestMethod(DisplayName = "Handles empty and EOL-only payloads without dispatching any records.")]
     [DataRow("")]
     [DataRow("\n")]
     [DataRow("\r\n")]
@@ -67,7 +67,7 @@ public sealed class JsonlFramingAlgorithmsTests
         Assert.AreEqual(seq.End, consumed);
     }
 
-    [TestMethod(DisplayName = "ProcessChunk skips leading, consecutive middle, and trailing empty EOL lines while preserving physical line numbers.")]
+    [TestMethod(DisplayName = "Skips leading, consecutive middle, and trailing empty EOL lines while preserving physical line numbers.")]
     public void ProcessChunk_FlexibleEols_SkipsEmptyLinesAndTracksPhysicalLineNumbers()
     {
         string payload = "\n\r\n{\"a\":1}\n\n\r\n{\"b\":2}\r\n{\"c\":3}\n\n";
@@ -101,7 +101,7 @@ public sealed class JsonlFramingAlgorithmsTests
             consumer.Lines);
     }
 
-    [TestMethod(DisplayName = "ProcessChunk strips trailing CR only on LF-terminated lines and preserves bare CR in EOF tail.")]
+    [TestMethod(DisplayName = "Strips trailing CR only on LF-terminated lines and preserves bare CR in EOF tail.")]
     public void ProcessChunk_TrailingCr_StrippedOnlyWhenLfTerminated()
     {
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence("{\"a\":1}\r\n{\"b\":2}\r", 2);
@@ -129,11 +129,13 @@ public sealed class JsonlFramingAlgorithmsTests
             consumer.Lines);
     }
 
-    [TestMethod(DisplayName = "ProcessChunk retains incomplete tails across segment splits including CRLF boundary and EOF without newline.")]
+    [TestMethod(DisplayName = "Retains incomplete tails across segment splits including CRLF boundary and EOF without newline.")]
     public void ProcessChunk_CrossBufferBoundarySplits_ReassembleCleanly()
     {
-        byte[] part1 = Encoding.UTF8.GetBytes("{\"stationName\":\"東京\",\"temperature\":10.0}\r");
-        byte[] part2 = Encoding.UTF8.GetBytes("\n\n{\"stationName\":\"Łódź\",\"temperature\":-2.3}");
+        string record1 = JsonlPayloadBuilder.Measurement("東京", 10.0);
+        string record2 = JsonlPayloadBuilder.Measurement("Łódź", -2.3);
+        byte[] part1 = Encoding.UTF8.GetBytes(record1 + "\r");
+        byte[] part2 = Encoding.UTF8.GetBytes("\n\n" + record2);
         byte[] full = [.. part1, .. part2];
 
         // First push chunk ends right between \r and \n.
@@ -181,13 +183,13 @@ public sealed class JsonlFramingAlgorithmsTests
         CollectionAssert.AreEqual(
             new[]
             {
-                (1L, "{\"stationName\":\"東京\",\"temperature\":10.0}"),
-                (3L, "{\"stationName\":\"Łódź\",\"temperature\":-2.3}")
+                (1L, record1),
+                (3L, record2)
             },
             consumer.Lines);
     }
 
-    [TestMethod(DisplayName = "ProcessChunk handles multi-segment lines exceeding StackCopyThreshold via pooled array fallback.")]
+    [TestMethod(DisplayName = "Handles multi-segment lines exceeding StackCopyThreshold via pooled array fallback.")]
     public void ProcessChunk_MultiSegmentLineAboveStackThreshold_UsesPooledFallback()
     {
         string longLine = new('a', JsonlFramingAlgorithms.StackCopyThreshold + 250);
@@ -217,7 +219,7 @@ public sealed class JsonlFramingAlgorithmsTests
         Assert.AreEqual(longLine, consumer.Lines[0].LineText);
     }
 
-    [TestMethod(DisplayName = "ProcessChunk does not skip whitespace-only lines and forwards them with exact physical line number.")]
+    [TestMethod(DisplayName = "Forwards whitespace-only lines without skipping while preserving exact physical line numbers.")]
     public void ProcessChunk_WhitespaceOnlyLines_ForwardedToConsumer()
     {
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence("\n   \n   ", 2);
@@ -245,7 +247,7 @@ public sealed class JsonlFramingAlgorithmsTests
             consumer.Lines);
     }
 
-    [TestMethod(DisplayName = "ProcessChunk rejects oversized complete lines and oversized incomplete tails with LineTooLong.")]
+    [TestMethod(DisplayName = "Rejects oversized complete lines and oversized incomplete tails with LineTooLong.")]
     public void ProcessChunk_LineExceedingMaxLineBytes_ReturnsLineTooLong()
     {
         Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];

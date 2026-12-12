@@ -5,7 +5,7 @@ namespace WSAS.Tests.Common.Errors;
 [TestClass]
 public sealed class AggregationErrorTests
 {
-    [TestMethod(DisplayName = "HasLineNumber returns false for session-level zero line number and true for positive lines.")]
+    [TestMethod(DisplayName = "Returns false for session-level zero line number and true for positive line numbers.")]
     public void HasLineNumber_DistinguishesSessionAndLineErrors()
     {
         var sessionError = new AggregationError(AggregationErrorCode.InvalidState, "Session fault");
@@ -21,7 +21,7 @@ public sealed class AggregationErrorTests
         Assert.AreEqual(15L, lineError.LineNumber);
     }
 
-    [TestMethod(DisplayName = "Value equality compares code, message, and line number.")]
+    [TestMethod(DisplayName = "Compares code, message, and line number for value equality.")]
     public void ValueEquality_ComparesAllFields()
     {
         var a = new AggregationError(AggregationErrorCode.MalformedJson, "Bad", 3);

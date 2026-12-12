@@ -1,21 +1,41 @@
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 
 namespace WSAS.Core.StressTests.Data;
 
 internal static class StationFileLoader
 {
+    public const string EmbeddedStationsResourceName = "WSAS.Core.StressTests.Data.stations.txt";
+
     private const int MinStationUtf8Bytes = 1;
     private const int MaxStationUtf8Bytes = 100;
 
-    private static readonly byte[] PrefixStartBytes = "{\"stationName\":\""u8.ToArray();
-    private static readonly byte[] PrefixEndBytes = "\",\"temperature\":"u8.ToArray();
+    /// <summary>
+    /// Loads all non-empty raw station lines from the baked-in embedded <c>stations.txt</c> resource,
+    /// validates the 1..100 UTF-8 byte constraint, and pre-encodes each entry via <see cref="JsonlPayloadBuilder"/>.
+    /// </summary>
+    public static bool TryLoadBakedInPreEncodedPrefixes(
+        out byte[][] encodedPrefixes,
+        out string? errorMessage)
+    {
+        encodedPrefixes = [];
+        errorMessage = null;
+
+        using Stream? stream = typeof(StationFileLoader).Assembly
+            .GetManifestResourceStream(EmbeddedStationsResourceName);
+        if (stream is null)
+        {
+            errorMessage = $"Embedded stations resource '{EmbeddedStationsResourceName}' was not found.";
+            return false;
+        }
+
+        using StreamReader reader = new(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return TryLoadLines(ReadAllLines(reader), "embedded stations.txt", out encodedPrefixes, out errorMessage);
+    }
 
     /// <summary>
     /// Reads all non-empty raw station lines from <paramref name="filePath"/>, validates the
-    /// assessment UTF-8 byte length constraint (1..100 bytes), and pre-encodes each entry into
-    /// its reusable UTF-8 JSONL prefix: <c>{"stationName":"&lt;raw-utf8&gt;","temperature":</c>.
+    /// assessment UTF-8 byte length constraint (1..100 bytes), and pre-encodes each entry via
+    /// <see cref="JsonlPayloadBuilder"/>.
     /// </summary>
     public static bool TryLoadPreEncodedPrefixes(
         string filePath,
@@ -31,38 +51,9 @@ internal static class StationFileLoader
             return false;
         }
 
-        List<byte[]> prefixes = [];
-        int lineNumber = 0;
-
         try
         {
-            foreach (string rawLine in File.ReadLines(filePath, Encoding.UTF8))
-            {
-                lineNumber++;
-                if (rawLine.Length == 0)
-                {
-                    continue;
-                }
-
-                int utf8ByteCount = Encoding.UTF8.GetByteCount(rawLine);
-                if (utf8ByteCount is < MinStationUtf8Bytes or > MaxStationUtf8Bytes)
-                {
-                    errorMessage =
-                        $"Invalid station name at line {lineNumber} in '{filePath}': UTF-8 byte length {utf8ByteCount} is outside [{MinStationUtf8Bytes}, {MaxStationUtf8Bytes}].";
-                    return false;
-                }
-
-                ReadOnlySpan<byte> jsonEscapedStation = JsonEncodedText
-                    .Encode(rawLine, JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
-                    .EncodedUtf8Bytes;
-
-                byte[] prefix = new byte[PrefixStartBytes.Length + jsonEscapedStation.Length + PrefixEndBytes.Length];
-                PrefixStartBytes.CopyTo(prefix, 0);
-                jsonEscapedStation.CopyTo(prefix.AsSpan(PrefixStartBytes.Length));
-                PrefixEndBytes.CopyTo(prefix, PrefixStartBytes.Length + jsonEscapedStation.Length);
-
-                prefixes.Add(prefix);
-            }
+            return TryLoadLines(File.ReadLines(filePath, Encoding.UTF8), $"'{filePath}'", out encodedPrefixes, out errorMessage);
         }
         catch (IOException ex)
         {
@@ -74,15 +65,6 @@ internal static class StationFileLoader
             errorMessage = $"Access denied reading stations file '{filePath}': {ex.Message}";
             return false;
         }
-
-        if (prefixes.Count == 0)
-        {
-            errorMessage = $"Stations file '{filePath}' contains no non-empty station entries.";
-            return false;
-        }
-
-        encodedPrefixes = [.. prefixes];
-        return true;
     }
 
     /// <summary>
@@ -107,5 +89,54 @@ internal static class StationFileLoader
         }
 
         return sampled;
+    }
+
+    private static bool TryLoadLines(
+        IEnumerable<string> rawLines,
+        string sourceLabel,
+        out byte[][] encodedPrefixes,
+        out string? errorMessage)
+    {
+        encodedPrefixes = [];
+        errorMessage = null;
+
+        List<byte[]> prefixes = [];
+        int lineNumber = 0;
+
+        foreach (string rawLine in rawLines)
+        {
+            lineNumber++;
+            if (rawLine.Length == 0)
+            {
+                continue;
+            }
+
+            int utf8ByteCount = Encoding.UTF8.GetByteCount(rawLine);
+            if (utf8ByteCount is < MinStationUtf8Bytes or > MaxStationUtf8Bytes)
+            {
+                errorMessage =
+                    $"Invalid station name at line {lineNumber} in {sourceLabel}: UTF-8 byte length {utf8ByteCount} is outside [{MinStationUtf8Bytes}, {MaxStationUtf8Bytes}].";
+                return false;
+            }
+
+            prefixes.Add(JsonlPayloadBuilder.EncodeStationPrefixUtf8(rawLine));
+        }
+
+        if (prefixes.Count == 0)
+        {
+            errorMessage = $"Stations source {sourceLabel} contains no non-empty station entries.";
+            return false;
+        }
+
+        encodedPrefixes = [.. prefixes];
+        return true;
+    }
+
+    private static IEnumerable<string> ReadAllLines(StreamReader reader)
+    {
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
+        }
     }
 }

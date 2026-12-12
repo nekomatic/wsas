@@ -5,7 +5,7 @@ namespace WSAS.Tests.Common.Primitives;
 [TestClass]
 public sealed class ResultTests
 {
-    [TestMethod(DisplayName = "Ok populates TryGetValue, clears TryGetError, and ignores fallback in ValueOr.")]
+    [TestMethod(DisplayName = "Populates TryGetValue, clears TryGetError, and ignores fallback in ValueOr when Ok.")]
     public void Ok_ReturnsValueAndNoError()
     {
         var result = Result<string, int>.Ok(42);
@@ -17,7 +17,7 @@ public sealed class ResultTests
         Assert.AreEqual(42, result.ValueOr(-1));
     }
 
-    [TestMethod(DisplayName = "Err populates TryGetError, clears TryGetValue, and returns fallback from ValueOr.")]
+    [TestMethod(DisplayName = "Populates TryGetError, clears TryGetValue, and returns fallback from ValueOr when Err.")]
     public void Err_ReturnsErrorAndFallback()
     {
         var result = Result<string, int>.Err("boom");
@@ -29,7 +29,7 @@ public sealed class ResultTests
         Assert.AreEqual(-1, result.ValueOr(-1));
     }
 
-    [TestMethod(DisplayName = "Match transforms and executes only the active branch for Ok and Err results.")]
+    [TestMethod(DisplayName = "Transforms and executes only the active branch when matching Ok and Err results.")]
     public void Match_ExecutesMatchingBranchOnly()
     {
         var ok = Result<string, int>.Ok(10);
@@ -50,7 +50,7 @@ public sealed class ResultTests
         Assert.AreEqual(1, errCalled);
     }
 
-    [TestMethod(DisplayName = "Map transforms Ok values while passing Err values through untouched.")]
+    [TestMethod(DisplayName = "Transforms Ok values while passing Err values through untouched when mapping.")]
     public void Map_TransformsOnlyOk()
     {
         var ok = Result<string, int>.Ok(5);
@@ -63,7 +63,7 @@ public sealed class ResultTests
         Assert.AreEqual(Result<string, string>.Err("err"), mappedErr);
     }
 
-    [TestMethod(DisplayName = "MapErr transforms Err values while passing Ok values through untouched.")]
+    [TestMethod(DisplayName = "Transforms Err values while passing Ok values through untouched when mapping errors.")]
     public void MapErr_TransformsOnlyErr()
     {
         var ok = Result<string, int>.Ok(5);
@@ -76,7 +76,7 @@ public sealed class ResultTests
         Assert.AreEqual(Result<int, int>.Err(3), mappedErr);
     }
 
-    [TestMethod(DisplayName = "Bind chains computations on Ok and short-circuits on Err.")]
+    [TestMethod(DisplayName = "Chains computations on Ok and short-circuits on Err when binding.")]
     public void Bind_ChainsOkAndPropagatesErr()
     {
         var ok = Result<string, int>.Ok(7);
@@ -97,7 +97,7 @@ public sealed class ResultTests
         Assert.IsFalse(errCallbackInvoked);
     }
 
-    [TestMethod(DisplayName = "BindErr recovers or remaps Err results while passing Ok results through untouched.")]
+    [TestMethod(DisplayName = "Recovers or remaps Err results while passing Ok results through untouched when binding errors.")]
     public void BindErr_RecoversErrAndPreservesOk()
     {
         var ok = Result<string, int>.Ok(7);
@@ -118,7 +118,7 @@ public sealed class ResultTests
         Assert.IsFalse(okCallbackInvoked);
     }
 
-    [TestMethod(DisplayName = "Equality members compare state and payload consistently for Ok and Err.")]
+    [TestMethod(DisplayName = "Compares state and payload consistently for Ok and Err equality members.")]
     public void Equality_ComparesStateAndPayload()
     {
         var ok1 = Result<string, int>.Ok(0);

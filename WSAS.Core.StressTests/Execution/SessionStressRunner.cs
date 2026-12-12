@@ -20,19 +20,24 @@ internal sealed class SessionStressRunner
 
     public async Task<int> RunAsync(StressRunOptions options, CancellationToken cancellationToken)
     {
-        if (!StationFileLoader.TryLoadPreEncodedPrefixes(
-                options.StationsFile,
-                out byte[][] allStationPrefixes,
-                out string? loadError))
+        bool loaded = string.IsNullOrWhiteSpace(options.StationsFile)
+            ? StationFileLoader.TryLoadBakedInPreEncodedPrefixes(out byte[][] allStationPrefixes, out string? loadError)
+            : StationFileLoader.TryLoadPreEncodedPrefixes(options.StationsFile, out allStationPrefixes, out loadError);
+
+        if (!loaded)
         {
             await Console.Error.WriteLineAsync(loadError).ConfigureAwait(false);
             return 1;
         }
 
+        string sourceLabel = string.IsNullOrWhiteSpace(options.StationsFile)
+            ? "embedded stations.txt"
+            : $"'{options.StationsFile}'";
+
         if (options.RawStations > allStationPrefixes.Length)
         {
             await Console.Error.WriteLineAsync(
-                $"Requested --raw-stations ({options.RawStations}) exceeds available non-empty entries ({allStationPrefixes.Length}) in '{options.StationsFile}'.")
+                $"Requested --raw-stations ({options.RawStations}) exceeds available non-empty entries ({allStationPrefixes.Length}) in {sourceLabel}.")
                 .ConfigureAwait(false);
             return 1;
         }

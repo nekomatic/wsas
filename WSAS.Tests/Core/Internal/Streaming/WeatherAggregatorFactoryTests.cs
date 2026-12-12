@@ -24,7 +24,7 @@ public sealed class WeatherAggregatorFactoryTests
             new RecordingLoggerFactory());
     }
 
-    [TestMethod(DisplayName = "Create generates monotonic fallback correlation IDs and isolated sessions when omitted or blank.")]
+    [TestMethod(DisplayName = "Generates monotonic fallback correlation IDs and isolated sessions when correlation ID is omitted or blank.")]
     public void Create_WithoutExplicitIdOrWithBlankId_GeneratesMonotonicIds()
     {
         WeatherAggregatorFactory factory = CreateFactory();
@@ -41,7 +41,7 @@ public sealed class WeatherAggregatorFactoryTests
         Assert.AreNotSame(s1, s2);
     }
 
-    [TestMethod(DisplayName = "Concurrent Create calls generate unique non-colliding correlation IDs and independent sessions.")]
+    [TestMethod(DisplayName = "Generates unique non-colliding correlation IDs and independent sessions under concurrent Create calls.")]
     public async Task Create_ConcurrentCalls_ProduceUniqueCorrelationIds()
     {
         WeatherAggregatorFactory factory = CreateFactory();

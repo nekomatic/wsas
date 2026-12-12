@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -14,38 +13,7 @@ namespace WSAS.Service.IntegrationTests.Options;
 [TestClass]
 public sealed class WsasStreamingOptionsTests
 {
-    private sealed class ExceptionCapturingLoggerProvider : ILoggerProvider
-    {
-        public ConcurrentQueue<Exception> LoggedExceptions { get; } = new();
-
-        public ILogger CreateLogger(string categoryName) => new CapturingLogger(LoggedExceptions);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CapturingLogger(ConcurrentQueue<Exception> loggedExceptions) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                LogLevel logLevel,
-                EventId eventId,
-                TState state,
-                Exception? exception,
-                Func<TState, Exception?, string> formatter)
-            {
-                if (exception is not null)
-                {
-                    loggedExceptions.Enqueue(exception);
-                }
-            }
-        }
-    }
-
-    [TestMethod(DisplayName = "ApplyTo sets finite Kestrel defaults for body size, min data rate, and timeouts.")]
+    [TestMethod(DisplayName = "Applies finite Kestrel defaults for body size, min data rate, and timeouts.")]
     public void ApplyTo_UsesFiniteDefaults()
     {
         var options = new WsasStreamingOptions();
@@ -64,7 +32,7 @@ public sealed class WsasStreamingOptionsTests
         Assert.AreEqual(WsasStreamingOptions.DefaultShutdownTimeoutSeconds, options.ShutdownTimeoutSeconds);
     }
 
-    [TestMethod(DisplayName = "Service startup binds custom Wsas:Streaming configuration values via source-generated BindConfiguration.")]
+    [TestMethod(DisplayName = "Binds custom Wsas:Streaming configuration values via source-generated BindConfiguration during startup.")]
     public async Task ServiceStartup_BindsCustomStreamingConfiguration()
     {
         var overrides = new Dictionary<string, string?>
@@ -92,7 +60,7 @@ public sealed class WsasStreamingOptionsTests
         Assert.AreEqual(TimeSpan.FromSeconds(180), hostOptions.ShutdownTimeout);
     }
 
-    [TestMethod(DisplayName = "Service startup fails fast when non-numeric or 'null' values are supplied in Wsas:Streaming.")]
+    [TestMethod(DisplayName = "Fails startup fast when non-numeric or 'null' values are supplied in Wsas:Streaming.")]
     [DataRow("MaxRequestBodyBytes", "null")]
     [DataRow("MaxRequestBodyBytes", "twenty-gb")]
     [DataRow("MinRequestBodyBytesPerSecond", "null")]
@@ -137,7 +105,7 @@ public sealed class WsasStreamingOptionsTests
             $"Expected Host to log InvalidOperationException, logged: [{string.Join(", ", loggerProvider.LoggedExceptions.Select(e => e.GetType().Name))}].");
     }
 
-    [TestMethod(DisplayName = "Validate fails when numeric bounds for streaming limits or timeouts are out of range.")]
+    [TestMethod(DisplayName = "Fails validation when numeric bounds for streaming limits or timeouts are out of range.")]
     [DataRow(0L, 1024d, 30, 30, 130, 120)]
     [DataRow(-1L, 1024d, 30, 30, 130, 120)]
     [DataRow(1024L, 0d, 30, 30, 130, 120)]

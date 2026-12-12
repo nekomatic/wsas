@@ -7,7 +7,7 @@ namespace WSAS.Tests.Core.Internal.Storage;
 [TestClass]
 public sealed class StationHashTableAlgorithmsTests
 {
-    [TestMethod(DisplayName = "ComputeInitialBucketCount returns powers of two maintaining at most 50 percent starting load.")]
+    [TestMethod(DisplayName = "Returns power-of-two initial bucket counts maintaining at most 50 percent starting load.")]
     [DataRow(1, 4)]
     [DataRow(2, 4)]
     [DataRow(3, 8)]
@@ -22,14 +22,14 @@ public sealed class StationHashTableAlgorithmsTests
         Assert.IsTrue(int.IsPow2(actual));
     }
 
-    [TestMethod(DisplayName = "ShouldGrowBuckets triggers strictly when nextSlotCount exceeds half of bucketCount.")]
+    [TestMethod(DisplayName = "Triggers bucket growth strictly when nextSlotCount exceeds half of bucketCount.")]
     public void ShouldGrowBuckets_EnforcesHalfLoadThreshold()
     {
         Assert.IsFalse(StationHashTableAlgorithms.ShouldGrowBuckets(4, 8));
         Assert.IsTrue(StationHashTableAlgorithms.ShouldGrowBuckets(5, 8));
     }
 
-    [TestMethod(DisplayName = "FindSlotIndex wraps around bucketMask and resolves equal hashes by key bytes.")]
+    [TestMethod(DisplayName = "Wraps around bucketMask and resolves equal hashes by key bytes when finding a slot.")]
     public void FindSlotIndex_HandlesWrapAroundAndCollisions()
     {
         // 8 buckets -> mask 7. Both keys hash to bucket 7; slot 0 occupies 7, slot 1 wraps to 0.
@@ -54,7 +54,7 @@ public sealed class StationHashTableAlgorithmsTests
         Assert.AreEqual(~1, missDiffHashSameBucket);
     }
 
-    [TestMethod(DisplayName = "FindSlotIndex and FindEmptyBucketIndex return sentinel errors when a bucket table has no empty slot.")]
+    [TestMethod(DisplayName = "Returns sentinel errors when a bucket table has no empty slot.")]
     public void FindMethods_FullTable_ReturnSentinelErrors()
     {
         int[] fullBuckets = [1, 2, 3, 4];
@@ -74,7 +74,7 @@ public sealed class StationHashTableAlgorithmsTests
         Assert.AreEqual(-1, emptyResult);
     }
 
-    [TestMethod(DisplayName = "RehashBuckets clears dirty target buffer entries and reinserts all slots cleanly.")]
+    [TestMethod(DisplayName = "Clears dirty target buffer entries and reinserts all slots cleanly when rehashing buckets.")]
     public void RehashBuckets_ClearsDirtyBufferAndPreservesAllSlots()
     {
         byte[] arena = "ab"u8.ToArray();

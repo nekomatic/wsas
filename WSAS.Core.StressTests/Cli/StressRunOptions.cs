@@ -1,7 +1,7 @@
 namespace WSAS.Core.StressTests.Cli;
 
 internal sealed record StressRunOptions(
-    string StationsFile,
+    string? StationsFile,
     int RawStations,
     int Sessions,
     long Items,

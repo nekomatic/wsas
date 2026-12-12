@@ -14,7 +14,7 @@ namespace WSAS.Tests.Core.DependencyInjection;
 [TestClass]
 public sealed class WsasCoreServiceCollectionExtensionsTests
 {
-    [TestMethod(DisplayName = "AddWsasCore registers and validates all internal services under strict scope and build validation.")]
+    [TestMethod(DisplayName = "Registers and validates all internal services under strict scope and build validation.")]
     public void AddWsasCore_ResolvesFactoryAndPassesValidation()
     {
         var services = new ServiceCollection();
@@ -37,7 +37,7 @@ public sealed class WsasCoreServiceCollectionExtensionsTests
         Assert.AreEqual("req-di-01", session.CorrelationId);
     }
 
-    [TestMethod(DisplayName = "AddWsasCore resolves cleanly without AddLogging registered by falling back to NullLoggerFactory.")]
+    [TestMethod(DisplayName = "Resolves cleanly without AddLogging registered by falling back to NullLoggerFactory.")]
     public void AddWsasCore_ResolvesWithoutLoggingRegistered()
     {
         var services = new ServiceCollection();
@@ -50,7 +50,7 @@ public sealed class WsasCoreServiceCollectionExtensionsTests
         Assert.AreEqual("no-logging", session.CorrelationId);
     }
 
-    [TestMethod(DisplayName = "AddWsasCore shares host ILoggerFactory whether logging is registered before or after AddWsasCore.")]
+    [TestMethod(DisplayName = "Shares host ILoggerFactory regardless of whether logging is registered before or after AddWsasCore.")]
     public void AddWsasCore_SharesHostLoggerFactoryRegardlessOfOrder()
     {
         foreach (bool registerLoggingFirst in new[] { true, false })
@@ -77,7 +77,7 @@ public sealed class WsasCoreServiceCollectionExtensionsTests
         }
     }
 
-    [TestMethod(DisplayName = "Calling AddWsasCore twice preserves pre-registered internal overrides and avoids duplicate registrations.")]
+    [TestMethod(DisplayName = "Preserves pre-registered internal overrides and avoids duplicate registrations when AddWsasCore is called twice.")]
     public void AddWsasCore_IsIdempotentAndPreservesTryAddOverrides()
     {
         var services = new ServiceCollection();
@@ -98,7 +98,7 @@ public sealed class WsasCoreServiceCollectionExtensionsTests
         Assert.HasCount(1, provider.GetServices<IJsonlRecordParser>().ToArray());
     }
 
-    [TestMethod(DisplayName = "AddWsasCore throws ArgumentNullException when services or configure delegate is null.")]
+    [TestMethod(DisplayName = "Throws ArgumentNullException when services or configure delegate is null.")]
     public void AddWsasCore_ThrowsOnNullArguments()
     {
         IServiceCollection? nullServices = null;
@@ -109,7 +109,7 @@ public sealed class WsasCoreServiceCollectionExtensionsTests
         Assert.ThrowsExactly<ArgumentNullException>(() => services.AddWsasCore(null!));
     }
 
-    [TestMethod(DisplayName = "WSAS.Core assembly exports only WsasCoreOptions and WsasCoreServiceCollectionExtensions publicly.")]
+    [TestMethod(DisplayName = "Exports only WsasCoreOptions and WsasCoreServiceCollectionExtensions publicly from WSAS.Core.")]
     public void AssemblyExportedTypes_ExposesOnlyApprovedPublicSurface()
     {
         string[] exportedTypeNames = typeof(WsasCoreOptions).Assembly

@@ -7,7 +7,7 @@ namespace WSAS.Tests.Core.Internal.Math;
 [TestClass]
 public sealed class TemperatureMathTests
 {
-    [TestMethod(DisplayName = "TryParseTenths parses valid one-decimal UTF-8 temperatures across all sign and digit-count forms.")]
+    [TestMethod(DisplayName = "Parses valid one-decimal UTF-8 temperatures across all sign and digit-count forms.")]
     [DataRow("-99.9", (short)-999)]
     [DataRow("-15.0", (short)-150)]
     [DataRow("-10.0", (short)-100)]
@@ -32,7 +32,7 @@ public sealed class TemperatureMathTests
         Assert.AreEqual(expectedTenths, actual);
     }
 
-    [TestMethod(DisplayName = "TryParseTenths normalizes negative zero '-0.0' to zero tenths.")]
+    [TestMethod(DisplayName = "Normalizes negative zero '-0.0' to zero tenths when parsing.")]
     public void TryParseTenths_NegativeZero_NormalizesToZero()
     {
         bool parsed = TemperatureMath.TryParseTenths("-0.0"u8, out short actual);
@@ -41,7 +41,7 @@ public sealed class TemperatureMathTests
         Assert.AreEqual((short)0, actual);
     }
 
-    [TestMethod(DisplayName = "TryFormatTenths emits invariant ASCII UTF-8 bytes with mandatory single decimal digit.")]
+    [TestMethod(DisplayName = "Emits invariant ASCII UTF-8 bytes with mandatory single decimal digit when formatting tenths.")]
     [DataRow((short)-999, "-99.9")]
     [DataRow((short)-150, "-15.0")]
     [DataRow((short)-23, "-2.3")]
@@ -62,7 +62,7 @@ public sealed class TemperatureMathTests
         Assert.AreEqual(expectedText, Encoding.UTF8.GetString(buffer[..bytesWritten]));
     }
 
-    [TestMethod(DisplayName = "TenthsToDecimal converts tenths with scale 1 preserved in both numeric value and InvariantCulture text.")]
+    [TestMethod(DisplayName = "Converts tenths with scale 1 preserved in both numeric value and InvariantCulture text.")]
     [DataRow((short)0, "0.0")]
     [DataRow((short)120, "12.0")]
     [DataRow((short)-1, "-0.1")]
@@ -76,7 +76,7 @@ public sealed class TemperatureMathTests
         Assert.AreEqual(decimal.Parse(expectedInvariant, CultureInfo.InvariantCulture), actual);
     }
 
-    [TestMethod(DisplayName = "IsValidTenths enforces [-999, 999] without signed or unsigned wrap-around at short extremes.")]
+    [TestMethod(DisplayName = "Enforces [-999, 999] boundaries without signed or unsigned wrap-around at short extremes.")]
     [DataRow((short)-1000, false)]
     [DataRow((short)-999, true)]
     [DataRow((short)0, true)]
@@ -89,7 +89,7 @@ public sealed class TemperatureMathTests
         Assert.AreEqual(expectedValid, TemperatureMath.IsValidTenths(tenths));
     }
 
-    [TestMethod(DisplayName = "TryParseTenths rejects out-of-range magnitudes, missing or extra fractional digits, and invalid JSON number syntax.")]
+    [TestMethod(DisplayName = "Rejects out-of-range magnitudes, missing or extra fractional digits, and invalid JSON number syntax.")]
     [DataRow("-100.0")]
     [DataRow("100.0")]
     [DataRow("999.0")]
@@ -139,7 +139,7 @@ public sealed class TemperatureMathTests
         Assert.AreEqual((short)0, actual);
     }
 
-    [TestMethod(DisplayName = "TryFormatTenths returns false when tenths are out of range or destination buffer has fewer than 5 bytes.")]
+    [TestMethod(DisplayName = "Returns false when tenths are out of range or destination buffer has fewer than 5 bytes.")]
     public void TryFormatTenths_OutOfRangeOrSmallBuffer_ReturnsFalse()
     {
         Span<byte> validBuffer = stackalloc byte[5];
@@ -155,5 +155,27 @@ public sealed class TemperatureMathTests
         Span<byte> undersizedBuffer = stackalloc byte[4];
         Assert.IsFalse(TemperatureMath.TryFormatTenths(0, undersizedBuffer, out int w5));
         Assert.AreEqual(0, w5);
+    }
+
+    [TestMethod(DisplayName = "Uses invariant dot decimal formatting and parsing when thread culture uses comma decimals.")]
+    public void ParseAndFormat_UnderCommaDecimalCulture_UsesInvariantDot()
+    {
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+            Assert.IsTrue(TemperatureMath.TryParseTenths("-12.3"u8, out short tenths));
+            Assert.AreEqual((short)-123, tenths);
+            Assert.IsFalse(TemperatureMath.TryParseTenths("-12,3"u8, out _));
+
+            Span<byte> buffer = stackalloc byte[TemperatureMath.MaxFormattedByteLength];
+            Assert.IsTrue(TemperatureMath.TryFormatTenths(tenths, buffer, out int written));
+            Assert.AreEqual("-12.3", Encoding.UTF8.GetString(buffer[..written]));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 }
