@@ -7,8 +7,19 @@ namespace WSAS.Common.Primitives;
 /// Zero-allocation, tag-free 2-way discriminated union (Error on the left, Value on the right).
 /// Safe for both cross-project boundaries and high-throughput inner loops.
 /// </summary>
-/// <typeparam name="TErr">The error payload type.</typeparam>
-/// <typeparam name="TVal">The success value payload type.</typeparam>
+/// <remarks>
+/// <typeparamref name="TErr"/> and <typeparamref name="TVal"/> must be distinct, non-nullable types that are not
+/// cross-assignable (neither assignable to nor from each other) so error and success payloads remain unambiguous.
+/// Always construct instances via <see cref="Ok"/> or <see cref="Err"/> rather than <see langword="default"/>
+/// (whose zero-initialized state evaluates as <c>Err(default(TErr))</c>). These type-pair rules are documented
+/// by contract rather than enforced at runtime to keep hot-path operations zero-overhead.
+/// </remarks>
+/// <typeparam name="TErr">
+/// Non-nullable error payload type. Must differ from and not be assignable to or from <typeparamref name="TVal"/>.
+/// </typeparam>
+/// <typeparam name="TVal">
+/// Non-nullable success value payload type. Must differ from and not be assignable to or from <typeparamref name="TErr"/>.
+/// </typeparam>
 [DebuggerNonUserCode]
 [DebuggerStepThrough]
 public readonly struct Result<TErr, TVal> : IEquatable<Result<TErr, TVal>>

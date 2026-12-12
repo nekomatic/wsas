@@ -56,11 +56,11 @@ public sealed class ResultTests
         var ok = Result<string, int>.Ok(5);
         var err = Result<string, int>.Err("err");
 
-        Result<string, string> mappedOk = ok.Map(v => (v * 2).ToString());
-        Result<string, string> mappedErr = err.Map(v => (v * 2).ToString());
+        Result<string, long> mappedOk = ok.Map(v => v * 2L);
+        Result<string, long> mappedErr = err.Map(v => v * 2L);
 
-        Assert.AreEqual(Result<string, string>.Ok("10"), mappedOk);
-        Assert.AreEqual(Result<string, string>.Err("err"), mappedErr);
+        Assert.AreEqual(Result<string, long>.Ok(10L), mappedOk);
+        Assert.AreEqual(Result<string, long>.Err("err"), mappedErr);
     }
 
     [TestMethod(DisplayName = "Transforms Err values while passing Ok values through untouched when mapping errors.")]
@@ -69,11 +69,11 @@ public sealed class ResultTests
         var ok = Result<string, int>.Ok(5);
         var err = Result<string, int>.Err("err");
 
-        Result<int, int> mappedOk = ok.MapErr(e => e.Length);
-        Result<int, int> mappedErr = err.MapErr(e => e.Length);
+        Result<long, int> mappedOk = ok.MapErr(e => (long)e.Length);
+        Result<long, int> mappedErr = err.MapErr(e => (long)e.Length);
 
-        Assert.AreEqual(Result<int, int>.Ok(5), mappedOk);
-        Assert.AreEqual(Result<int, int>.Err(3), mappedErr);
+        Assert.AreEqual(Result<long, int>.Ok(5), mappedOk);
+        Assert.AreEqual(Result<long, int>.Err(3L), mappedErr);
     }
 
     [TestMethod(DisplayName = "Chains computations on Ok and short-circuits on Err when binding.")]
@@ -104,17 +104,17 @@ public sealed class ResultTests
         var err = Result<string, int>.Err("err");
 
         bool okCallbackInvoked = false;
-        Result<int, int> recovered = err.BindErr(e => Result<int, int>.Ok(e.Length));
-        Result<int, int> remappedErr = err.BindErr(e => Result<int, int>.Err(e.Length * 10));
-        Result<int, int> preservedOk = ok.BindErr(e =>
+        Result<long, int> recovered = err.BindErr(e => Result<long, int>.Ok(e.Length));
+        Result<long, int> remappedErr = err.BindErr(e => Result<long, int>.Err(e.Length * 10L));
+        Result<long, int> preservedOk = ok.BindErr(e =>
         {
             okCallbackInvoked = true;
-            return Result<int, int>.Err(e.Length);
+            return Result<long, int>.Err(e.Length);
         });
 
-        Assert.AreEqual(Result<int, int>.Ok(3), recovered);
-        Assert.AreEqual(Result<int, int>.Err(30), remappedErr);
-        Assert.AreEqual(Result<int, int>.Ok(7), preservedOk);
+        Assert.AreEqual(Result<long, int>.Ok(3), recovered);
+        Assert.AreEqual(Result<long, int>.Err(30L), remappedErr);
+        Assert.AreEqual(Result<long, int>.Ok(7), preservedOk);
         Assert.IsFalse(okCallbackInvoked);
     }
 
