@@ -37,6 +37,7 @@ public sealed class WeatherAggregationConcurrencyTests
                 decimal offsetTemp = workerId - 5.0m;
 
                 var sb = new StringBuilder();
+                // ReSharper disable once ForCanBeConvertedToForeach
                 for (int v = 0; v < group.Variants.Length; v++)
                 {
                     JsonlPayloadBuilder.AppendMeasurement(sb, group.Variants[v], workerId);
@@ -141,6 +142,7 @@ public sealed class WeatherAggregationConcurrencyTests
         {
             JsonlPayloadBuilder.AppendMeasurement(bigSb, $"HeavyStation-{s:D4}", 55.5);
         }
+
         byte[] bigBytes = Encoding.UTF8.GetBytes(bigSb.ToString());
 
         for (int cycle = 0; cycle < 50; cycle++)
@@ -268,6 +270,7 @@ public sealed class WeatherAggregationConcurrencyTests
             {
                 return item.Mean;
             }
+
             return -1m;
         });
 
@@ -281,6 +284,7 @@ public sealed class WeatherAggregationConcurrencyTests
             {
                 return item.Mean;
             }
+
             return -1m;
         });
 

@@ -57,26 +57,22 @@ public sealed class AuthenticationPipelineTests
         Assert.IsTrue(healthNoKey.Headers.ConnectionClose == true);
 
         // Missing header on POST /api/weather/aggregate
-        using var noKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate")
-        {
-            Content = new StringContent(
-                JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
-                Encoding.UTF8,
-                "application/x-ndjson"),
-        };
+        using var noKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate");
+        noKeyReq.Content = new StringContent(
+            JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
+            Encoding.UTF8,
+            "application/x-ndjson");
         using HttpResponseMessage noKeyResp = await client.SendAsync(noKeyReq);
         Assert.AreEqual(HttpStatusCode.Unauthorized, noKeyResp.StatusCode);
         using JsonDocument doc = JsonDocument.Parse(await noKeyResp.Content.ReadAsStringAsync());
         Assert.AreEqual(401, doc.RootElement.GetProperty("status").GetInt32());
 
         // Wrong key
-        using var wrongKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate")
-        {
-            Content = new StringContent(
-                JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
-                Encoding.UTF8,
-                "application/x-ndjson"),
-        };
+        using var wrongKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate");
+        wrongKeyReq.Content = new StringContent(
+            JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
+            Encoding.UTF8,
+            "application/x-ndjson");
         wrongKeyReq.Headers.Add("X-Api-Key", "wrong-key");
         using HttpResponseMessage wrongKeyResp = await client.SendAsync(wrongKeyReq);
         Assert.AreEqual(HttpStatusCode.Unauthorized, wrongKeyResp.StatusCode);
@@ -118,13 +114,12 @@ public sealed class AuthenticationPipelineTests
     {
         CountingAggregatorFactory? countingFactory = null;
 
-        await using var factory = new WsasWebApplicationFactory();
+        using var factory = new WsasWebApplicationFactory();
         using var customFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureServices(services =>
             {
-                ServiceDescriptor? existing = services.FirstOrDefault(
-                    d => d.ServiceType == typeof(IWeatherAggregatorFactory));
+                ServiceDescriptor? existing = services.FirstOrDefault(d => d.ServiceType == typeof(IWeatherAggregatorFactory));
                 if (existing is not null)
                 {
                     services.Remove(existing);
@@ -147,13 +142,11 @@ public sealed class AuthenticationPipelineTests
         });
 
         using HttpClient client = customFactory.CreateClient();
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate")
-        {
-            Content = new StringContent(
-                JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
-                Encoding.UTF8,
-                "application/x-ndjson"),
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate");
+        request.Content = new StringContent(
+            JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
+            Encoding.UTF8,
+            "application/x-ndjson");
         request.Headers.Add("X-Api-Key", "invalid-key");
 
         using HttpResponseMessage response = await client.SendAsync(request);
@@ -225,10 +218,7 @@ public sealed class AuthenticationPipelineTests
         var loggerProvider = new ExceptionCapturingLoggerProvider();
 
         using var baseFactory = new WsasWebApplicationFactory(overrides);
-        using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider));
-        });
+        using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider)); });
 
         Exception? thrown = null;
         try

@@ -26,6 +26,7 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
         _accumulatorFactory = accumulatorFactory;
         _writer = writer;
         _options = options.Value;
+        // ReSharper disable once ContextualLoggerProblem
         _sessionLogger = loggerFactory.CreateLogger<WeatherAggregatorSession>();
     }
 

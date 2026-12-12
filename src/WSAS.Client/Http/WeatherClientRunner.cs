@@ -29,7 +29,8 @@ internal static class WeatherClientRunner
 
             using HttpClient httpClient = CreateHttpClient(options.Timeout, messageHandler);
             using var content = new JsonlStreamingHttpContent(generator, options.ChunkBytes);
-            using var request = new HttpRequestMessage(HttpMethod.Post, options.EndpointUri) { Content = content };
+            using var request = new HttpRequestMessage(HttpMethod.Post, options.EndpointUri);
+            request.Content = content;
             request.Headers.TryAddWithoutValidation(options.ApiKeyHeader, options.ApiKey);
 
             using HttpResponseMessage response = await httpClient
