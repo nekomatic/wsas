@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using WSAS.Service.Auth;
@@ -6,33 +7,23 @@ using WSAS.Service.Serialization;
 
 namespace WSAS.Service.Middleware;
 
-internal sealed class ApiKeyAuthenticationMiddleware
+internal sealed class ApiKeyAuthenticationMiddleware(
+    RequestDelegate next,
+    ApiKeyValidator validator,
+    ILogger<ApiKeyAuthenticationMiddleware> logger)
 {
     private const string ProblemContentType = "application/problem+json; charset=utf-8";
-    private readonly RequestDelegate _next;
-    private readonly ApiKeyValidator _validator;
-    private readonly ILogger<ApiKeyAuthenticationMiddleware> _logger;
-
-    public ApiKeyAuthenticationMiddleware(
-        RequestDelegate next,
-        ApiKeyValidator validator,
-        ILogger<ApiKeyAuthenticationMiddleware> logger)
-    {
-        _next = next;
-        _validator = validator;
-        _logger = logger;
-    }
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (_validator.IsValid(context.Request, out string failureReason))
+        if (validator.IsValid(context.Request, out string failureReason))
         {
-            await _next(context).ConfigureAwait(false);
+            await next(context).ConfigureAwait(false);
             return;
         }
 
         WsasServiceLogMessages.UnauthorizedRequest(
-            _logger,
+            logger,
             context.Request.Method,
             context.Request.Path.Value ?? "/",
             context.TraceIdentifier,

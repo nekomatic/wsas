@@ -8,7 +8,7 @@ internal static partial class WsasServiceLogMessages
     [LoggerMessage(
         EventId = 2000,
         Level = LogLevel.Warning,
-        Message = "Configured Authentication:ApiKey length ({Length}) is shorter than the recommended {RecommendedLength} characters.")]
+        Message = "Configured Authentication:ApiKey length ({Length}) is shorter than the recommended {RecommendedLength} characters")]
     public static partial void ShortApiKeyConfigured(ILogger logger, int length, int recommendedLength);
 
     [LoggerMessage(
@@ -55,31 +55,31 @@ internal static partial class WsasServiceLogMessages
     [LoggerMessage(
         EventId = 2005,
         Level = LogLevel.Debug,
-        Message = "WebApplication built; configuring middleware and endpoints.")]
+        Message = "WebApplication built; configuring middleware and endpoints")]
     public static partial void HostPipelineBuilding(ILogger logger);
 
     [LoggerMessage(
         EventId = 2006,
         Level = LogLevel.Debug,
-        Message = "Registered API key authentication middleware.")]
+        Message = "Registered API key authentication middleware")]
     public static partial void AuthenticationMiddlewareRegistered(ILogger logger);
 
     [LoggerMessage(
         EventId = 2007,
         Level = LogLevel.Information,
-        Message = "Mapped development OpenAPI endpoint (/openapi/v1.json).")]
+        Message = "Mapped development OpenAPI endpoint (/openapi/v1.json)")]
     public static partial void DevelopmentOpenApiMapped(ILogger logger);
 
     [LoggerMessage(
         EventId = 2008,
         Level = LogLevel.Information,
-        Message = "Mapped weather aggregation endpoints (/health, /api/weather/aggregate).")]
+        Message = "Mapped weather aggregation endpoints (/health, /api/weather/aggregate)")]
     public static partial void WeatherEndpointsMapped(ILogger logger);
 
     [LoggerMessage(
         EventId = 2009,
         Level = LogLevel.Information,
-        Message = "WSAS.Service started in {Environment} environment (header={HeaderName}, maxHeaderBytes={MaxHeaderBytes}, maxRequestBodyBytes={MaxRequestBodyBytes}, minBodyRateBytesPerSec={MinBodyRateBytesPerSec}, maxUniqueStations={MaxUniqueStations}).")]
+        Message = "WSAS.Service started in {Environment} environment (header={HeaderName}, maxHeaderBytes={MaxHeaderBytes}, maxRequestBodyBytes={MaxRequestBodyBytes}, minBodyRateBytesPerSec={MinBodyRateBytesPerSec}, maxUniqueStations={MaxUniqueStations})")]
     public static partial void ServiceStarted(
         ILogger logger,
         string environment,
@@ -92,7 +92,7 @@ internal static partial class WsasServiceLogMessages
     [LoggerMessage(
         EventId = 2010,
         Level = LogLevel.Debug,
-        Message = "WSAS.Service tuning: initialCapacity={InitialCapacity}, maxLineBytes={MaxLineBytes}, roundingMode={RoundingMode}, flushBatchSize={FlushBatchSize}, minBodyGracePeriodSeconds={MinBodyGracePeriodSeconds}, requestHeadersTimeoutSeconds={RequestHeadersTimeoutSeconds}, keepAliveTimeoutSeconds={KeepAliveTimeoutSeconds}, shutdownTimeoutSeconds={ShutdownTimeoutSeconds}.")]
+        Message = "WSAS.Service tuning: initialCapacity={InitialCapacity}, maxLineBytes={MaxLineBytes}, roundingMode={RoundingMode}, flushBatchSize={FlushBatchSize}, minBodyGracePeriodSeconds={MinBodyGracePeriodSeconds}, requestHeadersTimeoutSeconds={RequestHeadersTimeoutSeconds}, keepAliveTimeoutSeconds={KeepAliveTimeoutSeconds}, shutdownTimeoutSeconds={ShutdownTimeoutSeconds}")]
     public static partial void ServiceConfigurationDetails(
         ILogger logger,
         int initialCapacity,
@@ -107,12 +107,12 @@ internal static partial class WsasServiceLogMessages
     [LoggerMessage(
         EventId = 2011,
         Level = LogLevel.Information,
-        Message = "WSAS.Service graceful shutdown initiated; draining active requests.")]
+        Message = "WSAS.Service graceful shutdown initiated; draining active requests")]
     public static partial void ServiceStopping(ILogger logger);
 
     [LoggerMessage(
         EventId = 2012,
         Level = LogLevel.Information,
-        Message = "WSAS.Service stopped.")]
+        Message = "WSAS.Service stopped")]
     public static partial void ServiceStopped(ILogger logger);
 }

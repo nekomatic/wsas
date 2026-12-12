@@ -5,15 +5,9 @@ using WSAS.Service.Logging;
 
 namespace WSAS.Service.Options;
 
-internal sealed class WsasAuthenticationOptionsValidator : IValidateOptions<WsasAuthenticationOptions>
+internal sealed class WsasAuthenticationOptionsValidator(ILogger<WsasAuthenticationOptionsValidator> logger)
+    : IValidateOptions<WsasAuthenticationOptions>
 {
-    private readonly ILogger<WsasAuthenticationOptionsValidator> _logger;
-
-    public WsasAuthenticationOptionsValidator(ILogger<WsasAuthenticationOptionsValidator> logger)
-    {
-        _logger = logger;
-    }
-
     public ValidateOptionsResult Validate(string? name, WsasAuthenticationOptions options)
     {
         if (options.MaxHeaderBytes is < 16 or > 4096)
@@ -53,7 +47,7 @@ internal sealed class WsasAuthenticationOptionsValidator : IValidateOptions<Wsas
         if (options.ApiKey.Length < WsasAuthenticationOptions.RecommendedMinKeyLength)
         {
             WsasServiceLogMessages.ShortApiKeyConfigured(
-                _logger,
+                logger,
                 options.ApiKey.Length,
                 WsasAuthenticationOptions.RecommendedMinKeyLength);
         }
