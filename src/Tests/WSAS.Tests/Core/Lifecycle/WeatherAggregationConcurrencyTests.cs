@@ -56,7 +56,7 @@ public sealed class WeatherAggregationConcurrencyTests
                 Assert.IsTrue((await session.WriteResultsAsync(pipe.Writer)).TryGetValue(out _));
                 await pipe.Writer.CompleteAsync();
 
-                Assert.IsTrue(session.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+                IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(session.TryReadResults());
                 var actual = new List<StationAggregateResult>();
                 await foreach (StationAggregateResult item in stream)
                 {
@@ -106,7 +106,7 @@ public sealed class WeatherAggregationConcurrencyTests
                 else if (i % 4 == 2)
                 {
                     using var cts = new CancellationTokenSource();
-                    cts.Cancel();
+                    await cts.CancelAsync();
                     Assert.IsTrue((await session.PushAsync(ReadOnlySequence<byte>.Empty, false, cts.Token)).TryGetError(out AggregationError err));
                     Assert.AreEqual(AggregationErrorCode.Canceled, err.Code);
                 }
@@ -166,7 +166,7 @@ public sealed class WeatherAggregationConcurrencyTests
                 Assert.IsTrue((await smallSession.CompleteAsync()).TryGetValue(out AggregationSummary smallSummary));
                 Assert.AreEqual(new AggregationSummary(3, 3), smallSummary);
 
-                Assert.IsTrue(smallSession.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+                IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(smallSession.TryReadResults());
                 var items = new List<StationAggregateResult>();
                 await foreach (StationAggregateResult item in stream)
                 {
@@ -209,7 +209,6 @@ public sealed class WeatherAggregationConcurrencyTests
                 Assert.IsTrue((await session.PushAsync(StationFixtures.CreateChunkedSequence(JsonlPayloadBuilder.MeasurementLine("A", 1.0), 64), isCompleted: true)).TryGetValue(out _));
                 Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out _));
                 Assert.IsTrue((await session.WriteResultsAsync(new Pipe().Writer)).TryGetValue(out _));
-                await session.DisposeAsync();
             })
             .ToArray();
 
@@ -265,7 +264,7 @@ public sealed class WeatherAggregationConcurrencyTests
             await using IWeatherAggregator s = fAway.Create("away");
             Assert.IsTrue((await s.PushAsync(StationFixtures.CreateChunkedSequence(midpointPayload, 20), isCompleted: true)).TryGetValue(out _));
             Assert.IsTrue((await s.CompleteAsync()).TryGetValue(out _));
-            Assert.IsTrue(s.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+            IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(s.TryReadResults());
             await foreach (StationAggregateResult item in stream)
             {
                 return item.Mean;
@@ -279,7 +278,7 @@ public sealed class WeatherAggregationConcurrencyTests
             await using IWeatherAggregator s = fEven.Create("even");
             Assert.IsTrue((await s.PushAsync(StationFixtures.CreateChunkedSequence(midpointPayload, 20), isCompleted: true)).TryGetValue(out _));
             Assert.IsTrue((await s.CompleteAsync()).TryGetValue(out _));
-            Assert.IsTrue(s.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+            IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(s.TryReadResults());
             await foreach (StationAggregateResult item in stream)
             {
                 return item.Mean;

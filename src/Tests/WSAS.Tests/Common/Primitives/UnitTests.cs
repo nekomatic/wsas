@@ -15,7 +15,8 @@ public sealed class UnitTests
         Assert.IsTrue(a == b);
         Assert.IsFalse(a != b);
         Assert.IsTrue(a.Equals((object)b));
-        Assert.IsFalse(a.Equals("not-a-unit"));
+        object unrelated = "not-a-unit";
+        Assert.IsFalse(a.Equals(unrelated));
         Assert.IsFalse(a.Equals(null));
     }
 

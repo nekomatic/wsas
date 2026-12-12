@@ -1,4 +1,5 @@
 using System.Text;
+using WSAS.Client.IO;
 
 namespace WSAS.Client.Configuration;
 
@@ -14,15 +15,17 @@ internal static class ClientOptionsValidator
         int? seed,
         int timeoutSeconds,
         out ClientOptions? options,
-        out IReadOnlyList<string> errors)
+        out IReadOnlyList<string> errors,
+        IClientFileSystem? fileSystem = null)
     {
         var errorList = new List<string>();
+        IClientFileSystem fs = fileSystem ?? SystemClientFileSystem.Instance;
 
         Uri? endpointUri = ValidateUrl(rawUrl, errorList);
         string? apiKey = ValidateApiKey(rawApiKey, errorList);
         string? apiKeyHeader = ValidateApiKeyHeader(rawApiKeyHeader, errorList);
         long measurements = ValidateMeasurements(rawMeasurements, errorList);
-        string? outputFilePath = ValidateOutputFile(rawOutputFile, errorList);
+        string? outputFilePath = ValidateOutputFile(rawOutputFile, fs, errorList);
         ValidateChunkBytes(chunkBytes, errorList);
         TimeSpan timeout = ValidateTimeout(timeoutSeconds, errorList);
 
@@ -133,7 +136,7 @@ internal static class ClientOptionsValidator
         return resolved;
     }
 
-    private static string? ValidateOutputFile(string? rawOutputFile, List<string> errors)
+    private static string? ValidateOutputFile(string? rawOutputFile, IClientFileSystem fileSystem, List<string> errors)
     {
         if (rawOutputFile is null)
             return null;
@@ -160,7 +163,7 @@ internal static class ClientOptionsValidator
                 return null;
             }
 
-            if (Directory.Exists(fullPath))
+            if (fileSystem.DirectoryExists(fullPath))
             {
                 errors.Add($"Output file path '{rawOutputFile}' points to an existing directory.");
                 return null;

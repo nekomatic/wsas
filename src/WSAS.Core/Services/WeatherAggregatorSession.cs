@@ -204,6 +204,14 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                 $"Cannot write results while session is in state '{_state}'."));
         }
 
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+        if (destination is null)
+        {
+            return Result<AggregationError, Unit>.Err(new AggregationError(
+                AggregationErrorCode.InvalidState,
+                "Destination PipeWriter must not be null."));
+        }
+
         try
         {
             Result<AggregationError, Unit> writeResult = await _writer
@@ -342,9 +350,9 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                     ref readonly StationAggregateEntry entry = ref entries[_index];
                     return new StationAggregateResult(
                         entry.StationName,
-                        Measurments.TenthsToDecimal(entry.MinTenths),
-                        Measurments.TenthsToDecimal(entry.MeanTenths),
-                        Measurments.TenthsToDecimal(entry.MaxTenths));
+                        Measurements.TenthsToDecimal(entry.MinTenths),
+                        Measurements.TenthsToDecimal(entry.MeanTenths),
+                        Measurements.TenthsToDecimal(entry.MaxTenths));
                 }
             }
 

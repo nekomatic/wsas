@@ -31,7 +31,7 @@ public sealed class JsonlResultWriterTests
 
         Assert.IsTrue(result.TryGetValue(out _));
 
-        using var readerStream = pipe.Reader.AsStream();
+        await using var readerStream = pipe.Reader.AsStream();
         using var sr = new StreamReader(readerStream, Encoding.UTF8);
         string output = await sr.ReadToEndAsync();
 
@@ -122,7 +122,7 @@ public sealed class JsonlResultWriterTests
         pipe2.Writer.CancelPendingFlush();
         Result<AggregationError, Unit> flushCanceled = await writer.WriteAsync(
             new[] { new StationAggregateEntry("Hamburg", 10, 10, 10) },
-            pipe2.Writer, cts.Token);
+            pipe2.Writer, CancellationToken.None);
 
         Assert.IsTrue(flushCanceled.TryGetError(out AggregationError err2));
         Assert.AreEqual(AggregationErrorCode.Canceled, err2.Code);

@@ -7,6 +7,7 @@ namespace WSAS.Client.Configuration;
 internal sealed class RawMeasurementCountConverter : JsonConverter<string?>
 {
     public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        // ReSharper disable once SwitchExpressionHandlesSomeKnownEnumValuesWithExceptionInDefault
         reader.TokenType switch
         {
             JsonTokenType.Null => null,

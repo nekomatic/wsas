@@ -5,7 +5,7 @@ using WSAS.Core.Algorithms;
 namespace WSAS.Tests.Core.Algorithms;
 
 [TestClass]
-public sealed class MeasurmentsTests
+public sealed class MeasurementsTests
 {
 
     [TestMethod(DisplayName = "Parses valid one-decimal UTF-8 temperatures across all sign and digit-count forms.")]
@@ -18,7 +18,7 @@ public sealed class MeasurmentsTests
     [DataRow("99.9", (short)999)]
     public void TryParseTenths_ValidTemperatures_ReturnsExactTenths(string input, short expectedTenths)
     {
-        bool parsed = Measurments.TryParseTenths(Encoding.UTF8.GetBytes(input), out short actual);
+        bool parsed = Measurements.TryParseTenths(Encoding.UTF8.GetBytes(input), out short actual);
 
         Assert.IsTrue(parsed);
         Assert.AreEqual(expectedTenths, actual);
@@ -27,7 +27,7 @@ public sealed class MeasurmentsTests
     [TestMethod(DisplayName = "Normalizes negative zero '-0.0' to zero tenths when parsing.")]
     public void TryParseTenths_NegativeZero_NormalizesToZero()
     {
-        bool parsed = Measurments.TryParseTenths("-0.0"u8, out short actual);
+        bool parsed = Measurements.TryParseTenths("-0.0"u8, out short actual);
 
         Assert.IsTrue(parsed);
         Assert.AreEqual((short)0, actual);
@@ -41,9 +41,9 @@ public sealed class MeasurmentsTests
     [DataRow((short)999, "99.9")]
     public void TryFormatTenths_ValidTenths_WritesExpectedUtf8Bytes(short tenths, string expectedText)
     {
-        Span<byte> buffer = stackalloc byte[Measurments.MaxFormattedByteLength];
+        Span<byte> buffer = stackalloc byte[Measurements.MaxFormattedByteLength];
 
-        bool ok = Measurments.TryFormatTenths(tenths, buffer, out int bytesWritten);
+        bool ok = Measurements.TryFormatTenths(tenths, buffer, out int bytesWritten);
 
         Assert.IsTrue(ok);
         Assert.AreEqual(Encoding.UTF8.GetByteCount(expectedText), bytesWritten);
@@ -58,7 +58,7 @@ public sealed class MeasurmentsTests
     [DataRow((short)999, "99.9")]
     public void TenthsToDecimal_PreservesScaleOne(short tenths, string expectedInvariant)
     {
-        decimal actual = Measurments.TenthsToDecimal(tenths);
+        decimal actual = Measurements.TenthsToDecimal(tenths);
 
         Assert.AreEqual(expectedInvariant, actual.ToString(CultureInfo.InvariantCulture));
         Assert.AreEqual(decimal.Parse(expectedInvariant, CultureInfo.InvariantCulture), actual);
@@ -74,7 +74,7 @@ public sealed class MeasurmentsTests
     [DataRow(short.MaxValue, false)]
     public void IsValidTenths_EnforcesExactBoundaries(short tenths, bool expectedValid)
     {
-        Assert.AreEqual(expectedValid, Measurments.IsValidTenths(tenths));
+        Assert.AreEqual(expectedValid, Measurements.IsValidTenths(tenths));
     }
 
     [TestMethod(DisplayName = "Rejects out-of-range magnitudes, missing or extra fractional digits, and invalid JSON number syntax.")]
@@ -103,7 +103,7 @@ public sealed class MeasurmentsTests
     [DataRow("12,3")]
     public void TryParseTenths_InvalidFormats_ReturnsFalse(string input)
     {
-        bool parsed = Measurments.TryParseTenths(Encoding.UTF8.GetBytes(input), out short actual);
+        bool parsed = Measurements.TryParseTenths(Encoding.UTF8.GetBytes(input), out short actual);
 
         Assert.IsFalse(parsed);
         Assert.AreEqual((short)0, actual);
@@ -113,17 +113,17 @@ public sealed class MeasurmentsTests
     public void TryFormatTenths_OutOfRangeOrSmallBuffer_ReturnsFalse()
     {
         Span<byte> validBuffer = stackalloc byte[5];
-        Assert.IsFalse(Measurments.TryFormatTenths(-1000, validBuffer, out int w1));
+        Assert.IsFalse(Measurements.TryFormatTenths(-1000, validBuffer, out int w1));
         Assert.AreEqual(0, w1);
-        Assert.IsFalse(Measurments.TryFormatTenths(1000, validBuffer, out int w2));
+        Assert.IsFalse(Measurements.TryFormatTenths(1000, validBuffer, out int w2));
         Assert.AreEqual(0, w2);
-        Assert.IsFalse(Measurments.TryFormatTenths(short.MinValue, validBuffer, out int w3));
+        Assert.IsFalse(Measurements.TryFormatTenths(short.MinValue, validBuffer, out int w3));
         Assert.AreEqual(0, w3);
-        Assert.IsFalse(Measurments.TryFormatTenths(short.MaxValue, validBuffer, out int w4));
+        Assert.IsFalse(Measurements.TryFormatTenths(short.MaxValue, validBuffer, out int w4));
         Assert.AreEqual(0, w4);
 
         Span<byte> undersizedBuffer = stackalloc byte[4];
-        Assert.IsFalse(Measurments.TryFormatTenths(0, undersizedBuffer, out int w5));
+        Assert.IsFalse(Measurements.TryFormatTenths(0, undersizedBuffer, out int w5));
         Assert.AreEqual(0, w5);
     }
 
@@ -135,12 +135,12 @@ public sealed class MeasurmentsTests
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
 
-            Assert.IsTrue(Measurments.TryParseTenths("-12.3"u8, out short tenths));
+            Assert.IsTrue(Measurements.TryParseTenths("-12.3"u8, out short tenths));
             Assert.AreEqual((short)-123, tenths);
-            Assert.IsFalse(Measurments.TryParseTenths("-12,3"u8, out _));
+            Assert.IsFalse(Measurements.TryParseTenths("-12,3"u8, out _));
 
-            Span<byte> buffer = stackalloc byte[Measurments.MaxFormattedByteLength];
-            Assert.IsTrue(Measurments.TryFormatTenths(tenths, buffer, out int written));
+            Span<byte> buffer = stackalloc byte[Measurements.MaxFormattedByteLength];
+            Assert.IsTrue(Measurements.TryFormatTenths(tenths, buffer, out int written));
             Assert.AreEqual("-12.3", Encoding.UTF8.GetString(buffer[..written]));
         }
         finally

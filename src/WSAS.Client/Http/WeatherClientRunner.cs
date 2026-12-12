@@ -1,6 +1,7 @@
 using WSAS.Client.Cli;
 using WSAS.Client.Configuration;
 using WSAS.Client.Data;
+using WSAS.Client.IO;
 
 namespace WSAS.Client.Http;
 
@@ -11,7 +12,8 @@ internal static class WeatherClientRunner
         TextWriter stdout,
         TextWriter stderr,
         CancellationToken cancellationToken,
-        HttpMessageHandler? messageHandler = null)
+        HttpMessageHandler? messageHandler = null,
+        IClientFileSystem? fileSystem = null)
     {
         if (!BakedStationsLoader.TryLoad(out string[] stations, out string? stationError))
         {
@@ -22,7 +24,7 @@ internal static class WeatherClientRunner
         ResponseTeeWriter? teeWriter = null;
         try
         {
-            teeWriter = ResponseTeeWriter.Open(options.OutputFilePath);
+            teeWriter = ResponseTeeWriter.Open(options.OutputFilePath, fileSystem);
 
             Random random = options.Seed.HasValue ? new Random(options.Seed.Value) : Random.Shared;
             var generator = new RandomMeasurementStreamGenerator(stations, options.Measurements, random);

@@ -100,7 +100,7 @@ public sealed class WeatherAggregatorSessionTests
         Assert.IsTrue(complete.TryGetValue(out AggregationSummary summary));
         Assert.AreEqual(new AggregationSummary(4, 3), summary);
 
-        Assert.IsTrue(session.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+        IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(session.TryReadResults());
         var results = new List<StationAggregateResult>();
         await foreach (StationAggregateResult item in stream)
         {
@@ -286,7 +286,7 @@ public sealed class WeatherAggregatorSessionTests
     public async Task Cancellation_PreCanceledAndMidEnumeration_HandledCleanly()
     {
         using var canceledCts = new CancellationTokenSource();
-        canceledCts.Cancel();
+        await canceledCts.CancelAsync();
 
         (WeatherAggregatorSession s1, TrackingStationAccumulator acc1, _) = CreateSession();
         Assert.IsTrue((await s1.PushAsync(ReadOnlySequence<byte>.Empty, false, canceledCts.Token)).TryGetError(out AggregationError e1));
@@ -311,12 +311,12 @@ public sealed class WeatherAggregatorSessionTests
 
         // Mid-enumeration cancellation stops enumeration cleanly.
         using var enumCts = new CancellationTokenSource();
-        Assert.IsTrue(s3.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+        IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(s3.TryReadResults());
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () =>
         {
             await foreach (StationAggregateResult _ in stream.WithCancellation(enumCts.Token))
             {
-                enumCts.Cancel();
+                await enumCts.CancelAsync();
             }
         });
 

@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace WSAS.Core.Algorithms;
 
-internal static class Measurments
+internal static class Measurements
 {
     public const short MinValidTenths = -999;
     public const short MaxValidTenths = 999;

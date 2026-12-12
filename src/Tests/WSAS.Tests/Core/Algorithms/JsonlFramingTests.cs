@@ -14,8 +14,8 @@ public sealed class JsonlFramingTests
     private sealed class RecordingConsumer : IJsonlLineConsumer
     {
         public readonly List<(long PhysicalLine, string LineText)> Lines = [];
-        public AggregationError? ForcedError { get; init; }
-        private long FailOnPhysicalLine => -1;
+        public AggregationError ForcedError { get; init; } = new(AggregationErrorCode.Unknown, string.Empty);
+        public long FailOnPhysicalLine { get; init; } = -1;
 
         public bool TryConsumeLine(
             ReadOnlySpan<byte> lineSpan,
@@ -23,9 +23,9 @@ public sealed class JsonlFramingTests
             long physicalLineNumber,
             out AggregationError error)
         {
-            if (ForcedError.HasValue && physicalLineNumber == FailOnPhysicalLine)
+            if (ForcedError.Code != AggregationErrorCode.Unknown && physicalLineNumber == FailOnPhysicalLine)
             {
-                error = ForcedError.Value;
+                error = ForcedError;
                 return false;
             }
 
@@ -275,5 +275,40 @@ public sealed class JsonlFramingTests
         Assert.IsFalse(ok2);
         Assert.AreEqual(AggregationErrorCode.LineTooLong, err2.Code);
         Assert.AreEqual(2L, err2.LineNumber);
+    }
+
+    [TestMethod(DisplayName = "Halts chunk processing immediately and propagates consumer error when TryConsumeLine fails.")]
+    public void ProcessChunk_ConsumerError_HaltsAndReturnsForcedError()
+    {
+        string payload = JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0), ("C", 3.0)]);
+        ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(payload, 16);
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        long physicalLine = 0;
+        long recordsProcessed = 0;
+        bool hasTail = false;
+        var expectedError = new AggregationError(AggregationErrorCode.InvalidTemperature, "Forced consumer failure", 2L);
+        var consumer = new RecordingConsumer
+        {
+            ForcedError = expectedError,
+            FailOnPhysicalLine = 2L
+        };
+
+        bool ok = JsonlFraming.ProcessChunk(
+            seq,
+            isCompleted: true,
+            maxLineBytes: 1024,
+            scratch,
+            ref physicalLine,
+            ref recordsProcessed,
+            ref hasTail,
+            out _,
+            ref consumer,
+            out AggregationError error);
+
+        Assert.IsFalse(ok);
+        Assert.AreEqual(expectedError, error);
+        Assert.AreEqual(1L, recordsProcessed);
+        Assert.HasCount(1, consumer.Lines);
+        Assert.AreEqual(1L, consumer.Lines[0].PhysicalLine);
     }
 }

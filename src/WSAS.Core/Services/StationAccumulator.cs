@@ -70,11 +70,11 @@ internal sealed class StationAccumulator : IStationAccumulator
                 lineNumber));
         }
 
-        if (!Measurments.IsValidTenths(temperatureTenths))
+        if (!Measurements.IsValidTenths(temperatureTenths))
         {
             return Result<AggregationError, Unit>.Err(new AggregationError(
                 AggregationErrorCode.InvalidTemperature,
-                $"Temperature tenths value {temperatureTenths} is outside [{Measurments.MinValidTenths}, {Measurments.MaxValidTenths}].",
+                $"Temperature tenths value {temperatureTenths} is outside [{Measurements.MinValidTenths}, {Measurements.MaxValidTenths}].",
                 lineNumber));
         }
 

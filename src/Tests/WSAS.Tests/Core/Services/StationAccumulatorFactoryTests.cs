@@ -35,7 +35,7 @@ public sealed class StationAccumulatorFactoryTests
         Assert.AreEqual(0, second.Count);
         Assert.IsTrue(second.TryRecord("X"u8, 0, 1).TryGetValue(out _));
         Assert.IsTrue(second.TryRecord("X"u8, 1, 2).TryGetValue(out _));
-        Assert.IsTrue(second.BuildSortedResults().TryGetValue(out StationAggregateEntry[]? entries));
+        StationAggregateEntry[] entries = ResultAssertions.RequireOk(second.BuildSortedResults());
         Assert.AreEqual((short)0, entries[0].MeanTenths);
     }
 }

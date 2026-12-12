@@ -14,20 +14,26 @@ namespace WSAS.Service.IntegrationTests.Http;
 [TestClass]
 public sealed class AuthenticationPipelineTests
 {
-    private sealed class CountingAggregatorFactory(IWeatherAggregatorFactory inner) : IWeatherAggregatorFactory
+    private sealed class CallCounter
     {
-        public int CreateCount => _createCount;
-        private int _createCount;
+        private int _count;
 
+        public int Count => Volatile.Read(ref _count);
+
+        public void Increment() => Interlocked.Increment(ref _count);
+    }
+
+    private sealed class CountingAggregatorFactory(IWeatherAggregatorFactory inner, CallCounter counter) : IWeatherAggregatorFactory
+    {
         public IWeatherAggregator Create()
         {
-            Interlocked.Increment(ref _createCount);
+            counter.Increment();
             return inner.Create();
         }
 
         public IWeatherAggregator Create(string correlationId)
         {
-            Interlocked.Increment(ref _createCount);
+            counter.Increment();
             return inner.Create(correlationId);
         }
     }
@@ -53,8 +59,8 @@ public sealed class AuthenticationPipelineTests
         // Missing header on GET /health
         using HttpResponseMessage healthNoKey = await client.GetAsync("/health");
         Assert.AreEqual(HttpStatusCode.Unauthorized, healthNoKey.StatusCode);
-        Assert.IsTrue(healthNoKey.Headers.WwwAuthenticate.Any(h => h.Scheme == "ApiKey"));
-        Assert.IsTrue(healthNoKey.Headers.ConnectionClose == true);
+        Assert.Contains(h => h.Scheme == "ApiKey", healthNoKey.Headers.WwwAuthenticate);
+        Assert.IsTrue(healthNoKey.Headers.ConnectionClose);
 
         // Missing header on POST /api/weather/aggregate
         using var noKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate");
@@ -112,18 +118,15 @@ public sealed class AuthenticationPipelineTests
     [TestMethod(DisplayName = "Short-circuits unauthorized POST requests before creating any IWeatherAggregator session.")]
     public async Task UnauthorizedRequest_DoesNotInvokeAggregatorFactory()
     {
-        CountingAggregatorFactory? countingFactory = null;
+        var createCounter = new CallCounter();
 
-        using var factory = new WsasWebApplicationFactory();
-        using var customFactory = factory.WithWebHostBuilder(builder =>
+        await using var factory = new WsasWebApplicationFactory();
+        await using WebApplicationFactory<Program> customFactory = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureServices(services =>
             {
-                ServiceDescriptor? existing = services.FirstOrDefault(d => d.ServiceType == typeof(IWeatherAggregatorFactory));
-                if (existing is not null)
-                {
-                    services.Remove(existing);
-                }
+                ServiceDescriptor existing = services.Single(d => d.ServiceType == typeof(IWeatherAggregatorFactory));
+                services.Remove(existing);
 
                 services.AddSingleton<IWeatherAggregatorFactory>(sp =>
                 {
@@ -135,8 +138,7 @@ public sealed class AuthenticationPipelineTests
                         _ => throw new InvalidOperationException("Expected an existing IWeatherAggregatorFactory registration."),
                     };
 
-                    countingFactory = new CountingAggregatorFactory(inner);
-                    return countingFactory;
+                    return new CountingAggregatorFactory(inner, createCounter);
                 });
             });
         });
@@ -152,7 +154,7 @@ public sealed class AuthenticationPipelineTests
         using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.AreEqual(0, countingFactory?.CreateCount ?? 0);
+        Assert.AreEqual(0, createCounter.Count);
     }
 
     [TestMethod(DisplayName = "Short-circuits with 401 immediately on unauthorized 10 GB Content-Length request before reading body bytes.")]
@@ -183,7 +185,7 @@ public sealed class AuthenticationPipelineTests
         string? statusLine = await reader.ReadLineAsync(cts.Token);
 
         Assert.IsNotNull(statusLine);
-        StringAssert.StartsWith(statusLine, "HTTP/1.1 401");
+        Assert.StartsWith("HTTP/1.1 401", statusLine);
     }
 
     [TestMethod(DisplayName = "Accepts custom configured authentication header and rejects default X-Api-Key header with 401.")]
@@ -220,25 +222,26 @@ public sealed class AuthenticationPipelineTests
         using var baseFactory = new WsasWebApplicationFactory(overrides);
         using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider)); });
 
-        Exception? thrown = null;
+        bool threwValidation = false;
         try
         {
             using HttpClient _ = factory.CreateClient();
-            Assert.Fail("Expected startup to fail with OptionsValidationException for blank HeaderName.");
         }
-        catch (Exception ex)
+        catch (OptionsValidationException)
         {
-            thrown = ex;
+            threwValidation = true;
+        }
+        catch (ObjectDisposedException)
+        {
+            // WebApplicationFactory may surface ObjectDisposedException after logging startup validation failure.
         }
 
-        if (thrown is OptionsValidationException)
+        if (!threwValidation)
         {
-            return;
+            Assert.Contains(
+                e => e is OptionsValidationException,
+                loggerProvider.LoggedExceptions,
+                "Expected Host to log OptionsValidationException for blank HeaderName.");
         }
-
-        Assert.IsInstanceOfType<ObjectDisposedException>(thrown, $"Unexpected startup exception: {thrown}");
-        Assert.IsTrue(
-            loggerProvider.LoggedExceptions.Any(e => e is OptionsValidationException),
-            "Expected Host to log OptionsValidationException for blank HeaderName.");
     }
 }

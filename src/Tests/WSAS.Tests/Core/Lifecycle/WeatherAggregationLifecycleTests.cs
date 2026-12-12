@@ -20,6 +20,14 @@ namespace WSAS.Tests.Core.Lifecycle;
 [TestClass]
 public sealed class WeatherAggregationLifecycleTests
 {
+    private static void AddTrackingAccumulatorFactory(ServiceCollection services)
+    {
+        services.AddSingleton<TrackingStationAccumulatorFactory>(sp => new TrackingStationAccumulatorFactory(
+            sp.GetRequiredService<IStationNameNormalizer>(),
+            sp.GetRequiredService<IOptions<WsasCoreOptions>>()));
+        services.AddSingleton<IStationAccumulatorFactory>(sp => sp.GetRequiredService<TrackingStationAccumulatorFactory>());
+    }
+
     private static async Task PushInChunksAsync(IWeatherAggregator session, string payload, int chunkSize)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(payload);
@@ -99,7 +107,7 @@ public sealed class WeatherAggregationLifecycleTests
         Assert.HasCount(expectedGroups, outputLines);
 
         // Verify TryReadResults produces matching sorted order and scale-1 decimal values (mean = (12.0 * 3 + -2.0 * 3) / 6 = 5.0).
-        Assert.IsTrue(session.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+        IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(session.TryReadResults());
         var results = new List<StationAggregateResult>();
         await foreach (StationAggregateResult item in stream)
         {
@@ -123,8 +131,11 @@ public sealed class WeatherAggregationLifecycleTests
             }
         }
 
+        // Explicit double-dispose tests idempotency, EventId 1004 logging, and post-dispose InvalidState while keeping await using leak-safety.
+        // ReSharper disable DisposeOnUsingVariable
         await session.DisposeAsync();
         await session.DisposeAsync(); // Idempotent second dispose.
+        // ReSharper restore DisposeOnUsingVariable
 
         Assert.IsTrue((await session.WriteResultsAsync(new Pipe().Writer)).TryGetError(out AggregationError postDisposeErr));
         Assert.AreEqual(AggregationErrorCode.InvalidState, postDisposeErr.Code);
@@ -144,8 +155,8 @@ public sealed class WeatherAggregationLifecycleTests
         await using ServiceProvider provider = services.BuildServiceProvider();
         IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
 
-        using IWeatherAggregator s1 = factory.Create();
-        using IWeatherAggregator s2 = factory.Create("   ");
+        await using IWeatherAggregator s1 = factory.Create();
+        await using IWeatherAggregator s2 = factory.Create("   ");
 
         Assert.AreEqual("wsas-1", s1.CorrelationId);
         Assert.AreEqual("wsas-2", s2.CorrelationId);
@@ -168,22 +179,16 @@ public sealed class WeatherAggregationLifecycleTests
     [TestMethod(DisplayName = "Disposes the underlying StationAccumulator immediately on CompleteAsync before WriteResultsAsync without double-disposal.")]
     public async Task CompleteAsync_DisposesAccumulatorBeforeWriteResultsAsync()
     {
-        TrackingStationAccumulatorFactory? trackingFactory = null;
         var services = new ServiceCollection();
         services.AddWsasCore();
-        services.AddSingleton<IStationAccumulatorFactory>(sp =>
-        {
-            trackingFactory = new TrackingStationAccumulatorFactory(
-                sp.GetRequiredService<IStationNameNormalizer>(),
-                sp.GetRequiredService<IOptions<WsasCoreOptions>>());
-            return trackingFactory;
-        });
+        AddTrackingAccumulatorFactory(services);
 
         await using ServiceProvider provider = services.BuildServiceProvider();
         IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
+        TrackingStationAccumulatorFactory trackingFactory = provider.GetRequiredService<TrackingStationAccumulatorFactory>();
 
         await using IWeatherAggregator session = factory.Create("req-early-dispose");
-        TrackingStationAccumulator tracked = trackingFactory!.Created.Single();
+        TrackingStationAccumulator tracked = trackingFactory.Created.Single();
         Assert.AreEqual(0, tracked.DisposeCount);
 
         await PushInChunksAsync(session, JsonlPayloadBuilder.MeasurementLine("Hamburg", 12.0), 64);
@@ -195,6 +200,8 @@ public sealed class WeatherAggregationLifecycleTests
         Assert.IsTrue((await session.WriteResultsAsync(new Pipe().Writer)).TryGetValue(out _));
         Assert.AreEqual(1, tracked.DisposeCount);
 
+        // Explicit DisposeAsync() is required here to assert DisposeCount == 1 before scope exit while keeping await using leak-safety.
+        // ReSharper disable once DisposeOnUsingVariable
         await session.DisposeAsync();
         Assert.AreEqual(1, tracked.DisposeCount);
     }
@@ -209,7 +216,6 @@ public sealed class WeatherAggregationLifecycleTests
         long expectedLine)
     {
         var loggerFactory = new RecordingLoggerFactory();
-        TrackingStationAccumulatorFactory? trackingFactory = null;
 
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(loggerFactory);
@@ -218,18 +224,13 @@ public sealed class WeatherAggregationLifecycleTests
             o.InitialCapacity = 2;
             o.MaxUniqueStations = 2;
         });
-        services.AddSingleton<IStationAccumulatorFactory>(sp =>
-        {
-            trackingFactory = new TrackingStationAccumulatorFactory(
-                sp.GetRequiredService<IStationNameNormalizer>(),
-                sp.GetRequiredService<IOptions<WsasCoreOptions>>());
-            return trackingFactory;
-        });
+        AddTrackingAccumulatorFactory(services);
 
         await using ServiceProvider provider = services.BuildServiceProvider();
         IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
+        TrackingStationAccumulatorFactory trackingFactory = provider.GetRequiredService<TrackingStationAccumulatorFactory>();
         await using IWeatherAggregator session = factory.Create("req-mid-err");
-        TrackingStationAccumulator tracked = trackingFactory!.Created.Single();
+        TrackingStationAccumulator tracked = trackingFactory.Created.Single();
 
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(payload, 19);
         Result<AggregationError, SequencePosition> push = await session.PushAsync(seq, isCompleted: true);
@@ -242,6 +243,8 @@ public sealed class WeatherAggregationLifecycleTests
         Assert.IsTrue((await session.CompleteAsync()).TryGetError(out AggregationError postFaultCompleteErr));
         Assert.AreEqual(AggregationErrorCode.InvalidState, postFaultCompleteErr.Code);
 
+        // Explicit DisposeAsync() is required here to assert DisposeCount == 1 and EventId 1004 before scope exit while keeping await using leak-safety.
+        // ReSharper disable once DisposeOnUsingVariable
         await session.DisposeAsync();
         Assert.AreEqual(1, tracked.DisposeCount);
 
@@ -255,27 +258,21 @@ public sealed class WeatherAggregationLifecycleTests
     [TestMethod(DisplayName = "Disposes pooled resources cleanly without exceptions when canceled across PushAsync, CompleteAsync, and WriteResultsAsync.")]
     public async Task CancellationLifecycle_CleansUpAcrossAllBoundaries()
     {
-        TrackingStationAccumulatorFactory? trackingFactory = null;
         var services = new ServiceCollection();
         services.AddWsasCore();
-        services.AddSingleton<IStationAccumulatorFactory>(sp =>
-        {
-            trackingFactory = new TrackingStationAccumulatorFactory(
-                sp.GetRequiredService<IStationNameNormalizer>(),
-                sp.GetRequiredService<IOptions<WsasCoreOptions>>());
-            return trackingFactory;
-        });
+        AddTrackingAccumulatorFactory(services);
 
         await using ServiceProvider provider = services.BuildServiceProvider();
         IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
+        TrackingStationAccumulatorFactory trackingFactory = provider.GetRequiredService<TrackingStationAccumulatorFactory>();
         using var canceledCts = new CancellationTokenSource();
-        canceledCts.Cancel();
+        await canceledCts.CancelAsync();
 
         await using (IWeatherAggregator sPush = factory.Create("req-cancel-push"))
         {
             Assert.IsTrue((await sPush.PushAsync(ReadOnlySequence<byte>.Empty, false, canceledCts.Token)).TryGetError(out AggregationError err));
             Assert.AreEqual(AggregationErrorCode.Canceled, err.Code);
-            Assert.AreEqual(1, trackingFactory!.Created.Last().DisposeCount);
+            Assert.AreEqual(1, trackingFactory.Created.Last().DisposeCount);
         }
 
         await using (IWeatherAggregator sComplete = factory.Create("req-cancel-complete"))
@@ -283,7 +280,7 @@ public sealed class WeatherAggregationLifecycleTests
             await PushInChunksAsync(sComplete, JsonlPayloadBuilder.MeasurementLine("A", 1.0), 64);
             Assert.IsTrue((await sComplete.CompleteAsync(canceledCts.Token)).TryGetError(out AggregationError err));
             Assert.AreEqual(AggregationErrorCode.Canceled, err.Code);
-            Assert.AreEqual(1, trackingFactory!.Created.Last().DisposeCount);
+            Assert.AreEqual(1, trackingFactory.Created.Last().DisposeCount);
         }
 
         await using (IWeatherAggregator sWrite = factory.Create("req-cancel-write"))
@@ -292,7 +289,7 @@ public sealed class WeatherAggregationLifecycleTests
             Assert.IsTrue((await sWrite.CompleteAsync()).TryGetValue(out _));
             Assert.IsTrue((await sWrite.WriteResultsAsync(new Pipe().Writer, canceledCts.Token)).TryGetError(out AggregationError err));
             Assert.AreEqual(AggregationErrorCode.Canceled, err.Code);
-            Assert.AreEqual(1, trackingFactory!.Created.Last().DisposeCount);
+            Assert.AreEqual(1, trackingFactory.Created.Last().DisposeCount);
         }
     }
 
@@ -321,7 +318,7 @@ public sealed class WeatherAggregationLifecycleTests
         pipe.Reader.AdvanceTo(read.Buffer.End);
         await pipe.Reader.CompleteAsync();
 
-        Assert.IsTrue(session.TryReadResults().TryGetValue(out IAsyncEnumerable<StationAggregateResult>? stream));
+        IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(session.TryReadResults());
         int itemCount = 0;
         await foreach (StationAggregateResult _ in stream)
         {
@@ -329,6 +326,5 @@ public sealed class WeatherAggregationLifecycleTests
         }
 
         Assert.AreEqual(0, itemCount);
-        await session.DisposeAsync();
     }
 }

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using WSAS.Client.IO;
 
 namespace WSAS.Client.Http;
 
@@ -7,37 +8,34 @@ internal sealed class ResponseTeeWriter : IAsyncDisposable
 {
     private const int ReadBufferBytes = 16_384;
 
+    private readonly IClientFileSystem _fileSystem;
     private readonly string? _finalPath;
     private readonly string? _tempPath;
-    private FileStream? _fileStream;
+    private Stream? _fileStream;
     private bool _committed;
 
-    private ResponseTeeWriter(string? finalPath, string? tempPath, FileStream? fileStream)
+    private ResponseTeeWriter(IClientFileSystem fileSystem, string? finalPath, string? tempPath, Stream? fileStream)
     {
+        _fileSystem = fileSystem;
         _finalPath = finalPath;
         _tempPath = tempPath;
         _fileStream = fileStream;
     }
 
-    public static ResponseTeeWriter Open(string? outputFilePath)
+    public static ResponseTeeWriter Open(string? outputFilePath, IClientFileSystem? fileSystem = null)
     {
+        IClientFileSystem fs = fileSystem ?? SystemClientFileSystem.Instance;
         if (outputFilePath is null)
-            return new ResponseTeeWriter(null, null, null);
+            return new ResponseTeeWriter(fs, null, null, null);
 
         string? parentDir = Path.GetDirectoryName(outputFilePath);
         if (!string.IsNullOrEmpty(parentDir))
-            Directory.CreateDirectory(parentDir);
+            fs.CreateDirectory(parentDir);
 
         string tempPath = $"{outputFilePath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-        var fileStream = new FileStream(
-            tempPath,
-            FileMode.CreateNew,
-            FileAccess.Write,
-            FileShare.None,
-            bufferSize: ReadBufferBytes,
-            useAsync: true);
+        Stream fileStream = fs.OpenNewWriteStream(tempPath, ReadBufferBytes);
 
-        return new ResponseTeeWriter(outputFilePath, tempPath, fileStream);
+        return new ResponseTeeWriter(fs, outputFilePath, tempPath, fileStream);
     }
 
     public async Task CopyResponseAsync(Stream responseStream, TextWriter stdout, CancellationToken cancellationToken)
@@ -75,7 +73,7 @@ internal sealed class ResponseTeeWriter : IAsyncDisposable
                 await _fileStream.DisposeAsync().ConfigureAwait(false);
                 _fileStream = null;
 
-                File.Move(_tempPath, _finalPath, overwrite: true);
+                _fileSystem.MoveFile(_tempPath, _finalPath, overwrite: true);
                 _committed = true;
             }
         }
@@ -98,7 +96,7 @@ internal sealed class ResponseTeeWriter : IAsyncDisposable
         {
             try
             {
-                File.Delete(_tempPath);
+                _fileSystem.DeleteFile(_tempPath);
             }
             catch
             {

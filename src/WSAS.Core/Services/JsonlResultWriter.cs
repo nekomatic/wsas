@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -51,7 +52,7 @@ internal sealed class JsonlResultWriter : IJsonlResultWriter
                     : Result<AggregationError, Unit>.Ok(Unit.Value);
             }
 
-            using var writer = new Utf8JsonWriter(output, WriterOptions);
+            await using var writer = new Utf8JsonWriter(output, WriterOptions);
             int writtenSinceFlush = 0;
 
             for (int i = 0; i < aggregates.Length; i++)
@@ -64,22 +65,29 @@ internal sealed class JsonlResultWriter : IJsonlResultWriter
                 }
 
                 writtenSinceFlush++;
-                if (writtenSinceFlush >= _flushBatchSize)
+                if (writtenSinceFlush < _flushBatchSize)
                 {
-                    writtenSinceFlush = 0;
-                    FlushResult flush = await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                    if (flush.IsCanceled)
-                    {
-                        return Result<AggregationError, Unit>.Err(new AggregationError(
-                            AggregationErrorCode.Canceled,
-                            "Result writing flush was canceled."));
-                    }
-
-                    if (flush.IsCompleted)
-                    {
-                        return Result<AggregationError, Unit>.Ok(Unit.Value);
-                    }
+                    continue;
                 }
+
+                writtenSinceFlush = 0;
+                FlushResult flush = await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (flush.IsCanceled)
+                {
+                    return Result<AggregationError, Unit>.Err(new AggregationError(
+                        AggregationErrorCode.Canceled,
+                        "Result writing flush was canceled."));
+                }
+
+                if (flush.IsCompleted)
+                {
+                    return Result<AggregationError, Unit>.Ok(Unit.Value);
+                }
+            }
+
+            if (writtenSinceFlush == 0)
+            {
+                return Result<AggregationError, Unit>.Ok(Unit.Value);
             }
 
             FlushResult finalFlush = await output.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -99,32 +107,18 @@ internal sealed class JsonlResultWriter : IJsonlResultWriter
 
     private static bool TryWriteSingleLine(Utf8JsonWriter writer, PipeWriter output, in StationAggregateEntry aggregate)
     {
-        Span<byte> numberBuffer = stackalloc byte[Measurments.MaxFormattedByteLength];
+        Span<byte> numberBuffer = stackalloc byte[Measurements.MaxFormattedByteLength];
 
-        writer.Reset(output);
+        writer.Reset();
         writer.WriteStartObject();
         writer.WriteString("stationName"u8, aggregate.StationName);
 
-        writer.WritePropertyName("min"u8);
-        if (!Measurments.TryFormatTenths(aggregate.MinTenths, numberBuffer, out int minLen))
+        if (!TryWriteTenthsProperty(writer, "min"u8, aggregate.MinTenths, numberBuffer) ||
+            !TryWriteTenthsProperty(writer, "mean"u8, aggregate.MeanTenths, numberBuffer) ||
+            !TryWriteTenthsProperty(writer, "max"u8, aggregate.MaxTenths, numberBuffer))
         {
             return false;
         }
-        writer.WriteRawValue(numberBuffer[..minLen], skipInputValidation: true);
-
-        writer.WritePropertyName("mean"u8);
-        if (!Measurments.TryFormatTenths(aggregate.MeanTenths, numberBuffer, out int meanLen))
-        {
-            return false;
-        }
-        writer.WriteRawValue(numberBuffer[..meanLen], skipInputValidation: true);
-
-        writer.WritePropertyName("max"u8);
-        if (!Measurments.TryFormatTenths(aggregate.MaxTenths, numberBuffer, out int maxLen))
-        {
-            return false;
-        }
-        writer.WriteRawValue(numberBuffer[..maxLen], skipInputValidation: true);
 
         writer.WriteEndObject();
         writer.Flush();
@@ -132,6 +126,23 @@ internal sealed class JsonlResultWriter : IJsonlResultWriter
         Span<byte> newline = output.GetSpan(1);
         newline[0] = (byte)'\n';
         output.Advance(1);
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryWriteTenthsProperty(
+        Utf8JsonWriter writer,
+        ReadOnlySpan<byte> propertyNameUtf8,
+        short tenths,
+        Span<byte> numberBuffer)
+    {
+        writer.WritePropertyName(propertyNameUtf8);
+        if (!Measurements.TryFormatTenths(tenths, numberBuffer, out int written))
+        {
+            return false;
+        }
+
+        writer.WriteRawValue(numberBuffer[..written], skipInputValidation: true);
         return true;
     }
 }

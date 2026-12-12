@@ -1,23 +1,18 @@
 using WSAS.Client.Cli;
 using WSAS.Client.Configuration;
-
+using WSAS.Client.Tests.Infrastructure;
 
 namespace WSAS.Client.Tests.Configuration;
 
+// Intentionally uses InMemoryClientFileSystem instead of the real OS filesystem to avoid leaving artifacts on disk
+// that are not automatically torn down (unlike regular CI/build pipelines where the filesystem is ephemeral), and to
+// keep config tests fast and isolated—even though real disk tests would additionally exercise OS path permissions and
+// file-system error codes (covered by SystemClientFileSystem and end-to-end client runs).
 [TestClass]
-public sealed class ClientOptionsResolverTests : IDisposable
+public sealed class ClientOptionsResolverTests
 {
-    private readonly string _tempDir = Path.Combine(
-        Path.GetTempPath(),
-        $"wsas-client-cfg-{Guid.NewGuid():N}");
-
-    public ClientOptionsResolverTests() => Directory.CreateDirectory(_tempDir);
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_tempDir))
-            Directory.Delete(_tempDir, recursive: true);
-    }
+    private const string VirtualDir = "virtual-client-cfg";
+    private readonly InMemoryClientFileSystem _fs = new();
 
     [TestMethod(DisplayName = "Resolves JSON config values with comments, trailing commas, k/m strings, and URL auto-pathing.")]
     public void TryResolve_ValidJsonConfigOnly_AppliesDefaultsAndAutoPath()
@@ -33,7 +28,7 @@ public sealed class ClientOptionsResolverTests : IDisposable
             }
             """);
 
-        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: configPath), out ClientOptions? options, out IReadOnlyList<string> errors);
+        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: configPath), out ClientOptions? options, out IReadOnlyList<string> errors, _fs);
 
         Assert.IsTrue(ok, string.Join("; ", errors));
         Assert.IsNotNull(options);
@@ -63,7 +58,7 @@ public sealed class ClientOptionsResolverTests : IDisposable
               "timeoutSeconds": 60
             }
             """);
-        string overrideOutput = Path.Combine(_tempDir, "cli-out.jsonl");
+        string overrideOutput = Path.Combine(VirtualDir, "cli-out.jsonl");
         var cli = new ClientCliInput(
             ConfigPath: configPath,
             Url: "https://cli-host:8443/custom/ingest",
@@ -75,7 +70,7 @@ public sealed class ClientOptionsResolverTests : IDisposable
             Seed: 99,
             TimeoutSeconds: 0);
 
-        bool ok = ClientOptionsResolver.TryResolve(cli, out ClientOptions? options, out IReadOnlyList<string> errors);
+        bool ok = ClientOptionsResolver.TryResolve(cli, out ClientOptions? options, out IReadOnlyList<string> errors, _fs);
 
         Assert.IsTrue(ok, string.Join("; ", errors));
         Assert.IsNotNull(options);
@@ -101,14 +96,15 @@ public sealed class ClientOptionsResolverTests : IDisposable
             }
             """);
 
-        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: configPath), out ClientOptions? options, out _);
+        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: configPath), out ClientOptions? options, out _, _fs);
         Assert.IsTrue(ok);
         Assert.AreEqual(1_000_000_000L, options!.Measurements);
 
         bool shorthandMaxOk = ClientOptionsResolver.TryResolve(
             new ClientCliInput(ConfigPath: configPath, Measurements: "1000m"),
             out ClientOptions? shorthandOptions,
-            out _);
+            out _,
+            _fs);
         Assert.IsTrue(shorthandMaxOk);
         Assert.AreEqual(1_000_000_000L, shorthandOptions!.Measurements);
     }
@@ -125,7 +121,7 @@ public sealed class ClientOptionsResolverTests : IDisposable
     {
         string configPath = WriteConfig(jsonContent);
 
-        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: configPath), out _, out IReadOnlyList<string> errors);
+        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: configPath), out _, out IReadOnlyList<string> errors, _fs);
 
         Assert.IsFalse(ok);
         Assert.IsNotEmpty(errors);
@@ -134,9 +130,9 @@ public sealed class ClientOptionsResolverTests : IDisposable
     [TestMethod(DisplayName = "Rejects a nonexistent configuration file path.")]
     public void TryResolve_MissingConfigFile_ReturnsFalse()
     {
-        string missingPath = Path.Combine(_tempDir, "does-not-exist.json");
+        string missingPath = Path.Combine(VirtualDir, "does-not-exist.json");
 
-        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: missingPath), out _, out IReadOnlyList<string> errors);
+        bool ok = ClientOptionsResolver.TryResolve(new ClientCliInput(ConfigPath: missingPath), out _, out IReadOnlyList<string> errors, _fs);
 
         Assert.IsFalse(ok);
         Assert.IsNotEmpty(errors);
@@ -174,7 +170,7 @@ public sealed class ClientOptionsResolverTests : IDisposable
             ChunkBytes: chunkBytes,
             TimeoutSeconds: timeoutSeconds);
 
-        bool ok = ClientOptionsResolver.TryResolve(cli, out _, out IReadOnlyList<string> errors);
+        bool ok = ClientOptionsResolver.TryResolve(cli, out _, out IReadOnlyList<string> errors, _fs);
 
         Assert.IsFalse(ok);
         Assert.IsNotEmpty(errors);
@@ -183,13 +179,14 @@ public sealed class ClientOptionsResolverTests : IDisposable
     [TestMethod(DisplayName = "Rejects an output file path that points to an existing directory.")]
     public void TryResolve_OutputPathIsExistingDirectory_ReturnsValidationError()
     {
+        _fs.AddDirectory(VirtualDir);
         var cli = new ClientCliInput(
             Url: "http://localhost:5000",
             ApiKey: "secret",
             Measurements: "100",
-            OutputFile: _tempDir);
+            OutputFile: VirtualDir);
 
-        bool ok = ClientOptionsResolver.TryResolve(cli, out _, out IReadOnlyList<string> errors);
+        bool ok = ClientOptionsResolver.TryResolve(cli, out _, out IReadOnlyList<string> errors, _fs);
 
         Assert.IsFalse(ok);
         Assert.IsNotEmpty(errors);
@@ -197,8 +194,8 @@ public sealed class ClientOptionsResolverTests : IDisposable
 
     private string WriteConfig(string json)
     {
-        string path = Path.Combine(_tempDir, $"{Guid.NewGuid():N}.json");
-        File.WriteAllText(path, json);
+        string path = Path.Combine(VirtualDir, $"{Guid.NewGuid():N}.json");
+        _fs.WriteAllText(path, json);
         return path;
     }
 }

@@ -3,40 +3,35 @@ using System.Text;
 using WSAS.Client.Cli;
 using WSAS.Client.Configuration;
 using WSAS.Client.Http;
-
+using WSAS.Client.Tests.Infrastructure;
 
 namespace WSAS.Client.Tests.Http;
 
+// Intentionally uses InMemoryClientFileSystem instead of the real OS filesystem to avoid leaving artifacts on disk
+// that are not automatically torn down (unlike regular CI/build pipelines where the filesystem is ephemeral), and to
+// keep unit tests deterministic—even though real disk tests would additionally exercise OS file locks (FileShare.None),
+// permissions, and File.Move overwrite atomicity (covered by SystemClientFileSystem and end-to-end client runs).
 [TestClass]
-public sealed class WeatherClientRunnerTests : IDisposable
+public sealed class WeatherClientRunnerTests
 {
-    private readonly string _tempDir = Path.Combine(
-        Path.GetTempPath(),
-        $"wsas-client-run-{Guid.NewGuid():N}");
-
-    public WeatherClientRunnerTests() => Directory.CreateDirectory(_tempDir);
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_tempDir))
-            Directory.Delete(_tempDir, recursive: true);
-    }
+    private const string VirtualRoot = "virtual-client-run";
 
     [TestMethod(DisplayName = "Streams generated JSONL with API key header and writes identical output to stdout and file.")]
     public async Task RunAsync_SuccessResponse_SendsHeaderAndTeesOutput()
     {
         const string expectedOutput = "{\"stationName\":\"Hamburg\",\"min\":12.0,\"mean\":23.1,\"max\":34.2}\n";
-        string outputFile = Path.Combine(_tempDir, "nested", "results.jsonl");
+        string outputDir = Path.Combine(VirtualRoot, "nested");
+        string outputFile = Path.Combine(outputDir, "results.jsonl");
+        var fs = new InMemoryClientFileSystem();
 
-        var handler = new StubHttpMessageHandler(async (request, ct) =>
+        using var handler = new StubHttpMessageHandler(async (request, ct) =>
         {
-            Assert.IsTrue(request.Headers.TryGetValues("X-Custom-Key", out IEnumerable<string>? values));
-            Assert.AreEqual("my-api-key", values!.Single());
+            Assert.AreEqual("my-api-key", request.Headers.GetValues("X-Custom-Key").Single());
             Assert.IsNotNull(request.Content);
             Assert.IsTrue(request.Content.Headers.TryGetValues("Content-Type", out _));
 
             string uploaded = await request.Content.ReadAsStringAsync(ct);
-            Assert.AreEqual(12, uploaded.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+            Assert.HasCount(12, uploaded.Split('\n', StringSplitOptions.RemoveEmptyEntries));
 
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -54,26 +49,28 @@ public sealed class WeatherClientRunnerTests : IDisposable
             Seed: 42,
             Timeout: Timeout.InfiniteTimeSpan);
 
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
 
-        int exitCode = await WeatherClientRunner.RunAsync(options, stdout, stderr, CancellationToken.None, handler);
+        int exitCode = await WeatherClientRunner.RunAsync(options, stdout, stderr, CancellationToken.None, handler, fs);
 
         Assert.AreEqual(ExitCodes.Success, exitCode, stderr.ToString());
         Assert.AreEqual(expectedOutput, stdout.ToString());
-        Assert.AreEqual(expectedOutput, await File.ReadAllTextAsync(outputFile));
-        Assert.AreEqual(0, Directory.GetFiles(Path.GetDirectoryName(outputFile)!, "*.tmp").Length);
+        Assert.AreEqual(expectedOutput, fs.ReadAllText(outputFile));
+        Assert.Contains(Path.GetFullPath(outputDir), fs.Directories);
+        Assert.IsEmpty(fs.FindFilesByExtension(".tmp"));
         Assert.AreEqual(string.Empty, stderr.ToString());
     }
 
     [TestMethod(DisplayName = "Reports ProblemDetails diagnostics to stderr without creating an output file on HTTP error.")]
     public async Task RunAsync_ErrorProblemDetailsResponse_WritesStderrAndReturnsRuntimeError()
     {
-        string outputFile = Path.Combine(_tempDir, "error-results.jsonl");
+        string outputFile = Path.Combine(VirtualRoot, "error-results.jsonl");
+        var fs = new InMemoryClientFileSystem();
         const string problemJson =
             """{"title":"Bad Request","status":400,"detail":"Invalid temperature.","errorCode":"InvalidTemperature","lineNumber":7,"correlationId":"corr-12"}""";
 
-        var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        using var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
         {
             Content = new StringContent(problemJson, Encoding.UTF8, "application/problem+json")
         }));
@@ -88,15 +85,16 @@ public sealed class WeatherClientRunnerTests : IDisposable
             Seed: 1,
             Timeout: Timeout.InfiniteTimeSpan);
 
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
 
-        int exitCode = await WeatherClientRunner.RunAsync(options, stdout, stderr, CancellationToken.None, handler);
+        int exitCode = await WeatherClientRunner.RunAsync(options, stdout, stderr, CancellationToken.None, handler, fs);
 
         Assert.AreEqual(ExitCodes.RuntimeError, exitCode);
         Assert.AreEqual(string.Empty, stdout.ToString());
-        Assert.IsFalse(File.Exists(outputFile));
-        Assert.AreEqual(0, Directory.GetFiles(_tempDir, "*.tmp").Length);
+        Assert.IsFalse(fs.FileExists(outputFile));
+        Assert.IsEmpty(fs.FindFilesByExtension(".tmp"));
+        Assert.HasCount(1, fs.DeletedFiles);
 
         string errText = stderr.ToString();
         Assert.Contains("400", errText);
@@ -108,15 +106,18 @@ public sealed class WeatherClientRunnerTests : IDisposable
     [TestMethod(DisplayName = "Aborts streaming cleanly, deletes temporary output files, and returns exit code 130 when canceled.")]
     public async Task RunAsync_CanceledMidStream_CleansUpTempFileAndReturns130()
     {
-        string outputFile = Path.Combine(_tempDir, "canceled-results.jsonl");
+        string outputFile = Path.Combine(VirtualRoot, "canceled-results.jsonl");
+        var fs = new InMemoryClientFileSystem();
         using var cts = new CancellationTokenSource();
 
-        var handler = new StubHttpMessageHandler(async (request, ct) =>
+        using var handler = new StubHttpMessageHandler(async (request, ct) =>
         {
             await using Stream reqStream = await request.Content!.ReadAsStreamAsync(ct);
             byte[] buf = new byte[128];
             _ = await reqStream.ReadAsync(buf, ct);
-            cts.Cancel();
+            // WeatherClientRunner.RunAsync awaits the handler to completion before cts is disposed.
+            // ReSharper disable once AccessToDisposedClosure
+            await cts.CancelAsync();
             _ = await reqStream.ReadAsync(buf, ct);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
@@ -131,14 +132,15 @@ public sealed class WeatherClientRunnerTests : IDisposable
             Seed: 1,
             Timeout: Timeout.InfiniteTimeSpan);
 
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
 
-        int exitCode = await WeatherClientRunner.RunAsync(options, stdout, stderr, cts.Token, handler);
+        int exitCode = await WeatherClientRunner.RunAsync(options, stdout, stderr, cts.Token, handler, fs);
 
         Assert.AreEqual(ExitCodes.Canceled, exitCode);
-        Assert.IsFalse(File.Exists(outputFile));
-        Assert.AreEqual(0, Directory.GetFiles(_tempDir, "*.tmp").Length);
+        Assert.IsFalse(fs.FileExists(outputFile));
+        Assert.IsEmpty(fs.FindFilesByExtension(".tmp"));
+        Assert.HasCount(1, fs.DeletedFiles);
     }
 
     private sealed class StubHttpMessageHandler(

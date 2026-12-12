@@ -136,6 +136,7 @@ public sealed class ResultTests
         Assert.IsTrue(err1 != errDiff);
         Assert.IsTrue(ok1 != err1);
         Assert.IsTrue(ok1.Equals((object)ok2));
-        Assert.IsFalse(ok1.Equals("not-a-result"));
+        object unrelated = "not-a-result";
+        Assert.IsFalse(ok1.Equals(unrelated));
     }
 }

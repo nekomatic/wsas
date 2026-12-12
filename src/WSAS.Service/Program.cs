@@ -10,7 +10,7 @@ using WSAS.Service.Middleware;
 using WSAS.Service.Options;
 using WSAS.Service.Serialization;
 
-// ReSharper disable once IdentifierTypo
+
 namespace WSAS.Service;
 
 public abstract class Program
@@ -61,10 +61,7 @@ public abstract class Program
 
         // Align Host graceful shutdown drain window with Wsas:Streaming:ShutdownTimeoutSeconds for in-flight 10+ GB streams.
         builder.Services.AddOptions<HostOptions>()
-            .Configure<IOptions<WsasStreamingOptions>>(static (hostOptions, streamingOptions) =>
-            {
-                hostOptions.ShutdownTimeout = TimeSpan.FromSeconds(streamingOptions.Value.ShutdownTimeoutSeconds);
-            });
+            .Configure<IOptions<WsasStreamingOptions>>(static (hostOptions, streamingOptions) => { hostOptions.ShutdownTimeout = TimeSpan.FromSeconds(streamingOptions.Value.ShutdownTimeoutSeconds); });
 
         builder.Services.ConfigureHttpJsonOptions(options => { options.SerializerOptions.TypeInfoResolverChain.Insert(0, WsasServiceJsonContext.Default); });
 

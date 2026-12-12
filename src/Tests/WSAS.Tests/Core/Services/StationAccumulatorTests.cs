@@ -44,7 +44,7 @@ public sealed class StationAccumulatorTests
             }
 
             Assert.AreEqual(StationFixtures.AllGroups.Length, accumulator.Count);
-            Assert.IsTrue(accumulator.BuildSortedResults().TryGetValue(out StationAggregateEntry[]? entries));
+            StationAggregateEntry[] entries = ResultAssertions.RequireOk(accumulator.BuildSortedResults());
             Assert.HasCount(StationFixtures.AllGroups.Length, entries);
 
             var uniqueNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -81,13 +81,13 @@ public sealed class StationAccumulatorTests
         }
 
         Assert.AreEqual(distinctStations.Length, accumulator.Count);
-        Assert.IsTrue(accumulator.BuildSortedResults().TryGetValue(out StationAggregateEntry[]? entries));
+        StationAggregateEntry[] entries = ResultAssertions.RequireOk(accumulator.BuildSortedResults());
         Assert.HasCount(distinctStations.Length, entries);
 
         Dictionary<string, StationAggregateEntry> map = entries.ToDictionary(e => e.StationName, StringComparer.Ordinal);
         for (int i = 0; i < distinctStations.Length; i++)
         {
-            Assert.IsTrue(StationName.TryToCamelCase(Encoding.UTF8.GetBytes(distinctStations[i])).TryGetValue(out string? expectedName));
+            string expectedName = ResultAssertions.RequireOk(StationName.TryToCamelCase(Encoding.UTF8.GetBytes(distinctStations[i])));
             StationAggregateEntry actual = map[expectedName];
             Assert.AreEqual((short)(i * 10), actual.MinTenths);
             Assert.AreEqual((short)(i * 10 + 1), actual.MeanTenths);
@@ -117,7 +117,7 @@ public sealed class StationAccumulatorTests
         }
 
         Assert.AreEqual(20, accumulator.Count);
-        Assert.IsTrue(accumulator.BuildSortedResults().TryGetValue(out StationAggregateEntry[]? entries));
+        StationAggregateEntry[] entries = ResultAssertions.RequireOk(accumulator.BuildSortedResults());
         Assert.HasCount(20, entries);
         foreach (StationAggregateEntry entry in entries)
         {
@@ -146,7 +146,7 @@ public sealed class StationAccumulatorTests
             Assert.IsTrue(accumulator.TryRecord(Encoding.UTF8.GetBytes(lower), t1).TryGetValue(out _));
             Assert.IsTrue(accumulator.TryRecord(Encoding.UTF8.GetBytes(upper), t2).TryGetValue(out _));
 
-            Assert.IsTrue(StationName.TryToCamelCase(Encoding.UTF8.GetBytes(lower)).TryGetValue(out string? camel));
+            string camel = ResultAssertions.RequireOk(StationName.TryToCamelCase(Encoding.UTF8.GetBytes(lower)));
             StationStats stats = StationStats.Create(t1);
             stats.Record(t2);
             expected[camel] = stats;
@@ -154,7 +154,7 @@ public sealed class StationAccumulatorTests
             Assert.AreEqual(i + 1, accumulator.Count);
         }
 
-        Assert.IsTrue(accumulator.BuildSortedResults().TryGetValue(out StationAggregateEntry[]? entries));
+        StationAggregateEntry[] entries = ResultAssertions.RequireOk(accumulator.BuildSortedResults());
         Assert.HasCount(uniqueCount, entries);
 
         foreach (StationAggregateEntry entry in entries)
@@ -210,7 +210,7 @@ public sealed class StationAccumulatorTests
         // Valid cross-seed merge combines Hamburg and adds Łódź.
         Assert.IsTrue(target.TryMergeFrom(source).TryGetValue(out _));
         Assert.AreEqual(3, target.Count);
-        Assert.IsTrue(target.BuildSortedResults().TryGetValue(out StationAggregateEntry[]? merged));
+        StationAggregateEntry[] merged = ResultAssertions.RequireOk(target.BuildSortedResults());
         Dictionary<string, StationAggregateEntry> map = merged.ToDictionary(e => e.StationName, StringComparer.Ordinal);
         Assert.AreEqual((short)100, map["Hamburg"].MinTenths);
         Assert.AreEqual((short)200, map["Hamburg"].MeanTenths);
@@ -224,7 +224,8 @@ public sealed class StationAccumulatorTests
         Assert.IsTrue(target.TryMergeFrom(overflowSource).TryGetError(out AggregationError capErr));
         Assert.AreEqual(AggregationErrorCode.StationCapacityExceeded, capErr.Code);
 
-        // Disposed source/target returns InvalidState.
+        // Disposed source/target returns InvalidState while keeping using leak-safety.
+        // ReSharper disable once DisposeOnUsingVariable
         source.Dispose();
         Assert.IsTrue(target.TryMergeFrom(source).TryGetError(out AggregationError srcDisposedErr));
         Assert.AreEqual(AggregationErrorCode.InvalidState, srcDisposedErr.Code);
@@ -237,7 +238,7 @@ public sealed class StationAccumulatorTests
     {
         using var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions());
 
-        Assert.IsTrue(accumulator.BuildSortedResults().TryGetValue(out StationAggregateEntry[]? emptyResults));
+        StationAggregateEntry[] emptyResults = ResultAssertions.RequireOk(accumulator.BuildSortedResults());
         Assert.IsEmpty(emptyResults);
 
         Assert.IsTrue(accumulator.TryRecord("Hamburg"u8, 1000, 1).TryGetError(out AggregationError tempErr));

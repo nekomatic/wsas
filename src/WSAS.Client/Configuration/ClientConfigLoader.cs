@@ -1,4 +1,5 @@
 using System.Text.Json;
+using WSAS.Client.IO;
 
 namespace WSAS.Client.Configuration;
 
@@ -10,7 +11,11 @@ internal static class ClientConfigLoader
         AllowTrailingCommas = true
     };
 
-    public static bool TryLoad(string configPath, out ClientConfigFileDto? dto, out string? error)
+    public static bool TryLoad(
+        string configPath,
+        out ClientConfigFileDto? dto,
+        out string? error,
+        IClientFileSystem? fileSystem = null)
     {
         dto = null;
 
@@ -20,10 +25,11 @@ internal static class ClientConfigLoader
             return false;
         }
 
+        IClientFileSystem fs = fileSystem ?? SystemClientFileSystem.Instance;
         byte[] utf8Bytes;
         try
         {
-            utf8Bytes = File.ReadAllBytes(configPath);
+            utf8Bytes = fs.ReadAllBytes(configPath);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {

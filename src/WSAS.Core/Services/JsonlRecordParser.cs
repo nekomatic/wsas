@@ -161,7 +161,7 @@ internal sealed class JsonlRecordParser : IJsonlRecordParser
             }
 
             // Decode raw UTF-8 number bytes straight to integer tenths (avoids float/double drift).
-            if (!Measurments.TryParseTenths(tempSpan, out temperatureTenths))
+            if (!Measurements.TryParseTenths(tempSpan, out temperatureTenths))
             {
                 return Result<AggregationError, Unit>.Err(new AggregationError(
                     AggregationErrorCode.InvalidTemperature,
