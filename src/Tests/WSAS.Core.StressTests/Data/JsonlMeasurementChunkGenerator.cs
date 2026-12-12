@@ -5,22 +5,13 @@ namespace WSAS.Core.StressTests.Data;
 /// <c>{"stationName":"&lt;raw-utf8&gt;","temperature":&lt;temp&gt;}\n</c>
 /// with temperatures uniformly distributed across [-99.9, 99.9] (mandatory 1 fractional digit).
 /// </summary>
-internal sealed class JsonlMeasurementChunkGenerator
+internal sealed class JsonlMeasurementChunkGenerator(byte[][] sampledStationPrefixes, Random random)
 {
     private const int MinTenths = -999;
     private const int MaxTenths = 999;
 
     private static readonly byte[][] TemperatureSuffixes =
         JsonlPayloadBuilder.BuildTemperatureSuffixTable(MinTenths, MaxTenths);
-
-    private readonly byte[][] _stationPrefixes;
-    private readonly Random _random;
-
-    public JsonlMeasurementChunkGenerator(byte[][] sampledStationPrefixes, Random random)
-    {
-        _stationPrefixes = sampledStationPrefixes;
-        _random = random;
-    }
 
     /// <summary>
     /// Fills <paramref name="destination"/> with as many complete randomized JSONL items as fit,
@@ -31,14 +22,14 @@ internal sealed class JsonlMeasurementChunkGenerator
     {
         int offset = 0;
         long bytesWritten = 0;
-        byte[][] prefixes = _stationPrefixes;
+        byte[][] prefixes = sampledStationPrefixes;
         byte[][] suffixes = TemperatureSuffixes;
-        Random random = _random;
+        Random random1 = random;
 
         while (remainingItems > 0)
         {
-            byte[] prefix = prefixes[random.Next(prefixes.Length)];
-            byte[] suffix = suffixes[random.Next(suffixes.Length)];
+            byte[] prefix = prefixes[random1.Next(prefixes.Length)];
+            byte[] suffix = suffixes[random1.Next(suffixes.Length)];
             int itemLength = prefix.Length + suffix.Length;
 
             if (offset + itemLength > destination.Length)

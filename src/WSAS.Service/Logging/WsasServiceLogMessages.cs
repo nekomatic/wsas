@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using WSAS.Common.Errors;
 
 namespace WSAS.Service.Logging;

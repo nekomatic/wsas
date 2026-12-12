@@ -11,10 +11,6 @@ internal sealed class JsonlRecordParser : IJsonlRecordParser
     // Worst-case JSON escape expansion is 6:1 (\u00XX -> 1 UTF-8 byte), so > 600 escaped bytes guarantees > 100 UTF-8 bytes.
     internal const int MaxEscapedStationNameBytes = StationNameNormalizer.MaxByteLength * 6;
 
-    internal JsonlRecordParser()
-    {
-    }
-
     public Result<AggregationError, Unit> TryParseLine(
         ReadOnlySpan<byte> utf8Line,
         Span<byte> unescapeScratch,
@@ -156,7 +152,7 @@ internal sealed class JsonlRecordParser : IJsonlRecordParser
 
             // Unsigned range check enforces 1..100 UTF-8 bytes after unescaping.
             if ((uint)(stationUtf8.Length - StationNameNormalizer.MinByteLength) >
-                (uint)(StationNameNormalizer.MaxByteLength - StationNameNormalizer.MinByteLength))
+                StationNameNormalizer.MaxByteLength - StationNameNormalizer.MinByteLength)
             {
                 return Result<AggregationError, Unit>.Err(new AggregationError(
                     AggregationErrorCode.InvalidStationName,

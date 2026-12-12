@@ -4,7 +4,7 @@ namespace WSAS.Core.StressTests.Data;
 
 internal static class StationFileLoader
 {
-    public const string EmbeddedStationsResourceName = "WSAS.Core.StressTests.Data.stations.txt";
+    private const string EmbeddedStationsResourceName = "WSAS.Core.StressTests.Data.stations.txt";
 
     private const int MinStationUtf8Bytes = 1;
     private const int MaxStationUtf8Bytes = 100;

@@ -96,6 +96,7 @@ internal sealed class SessionStressRunner
         int sessionIndex,
         CancellationToken cancellationToken)
     {
+        // ReSharper disable once ConvertTypeCheckPatternToNullCheck
         int sessionSeed = options.Seed is int seed
             ? HashCode.Combine(seed, sessionIndex)
             : RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue);

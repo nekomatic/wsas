@@ -4,7 +4,7 @@ namespace WSAS.Client.Data;
 
 internal static class BakedStationsLoader
 {
-    public const string EmbeddedResourceName = "WSASClient.Data.stations.txt";
+    private const string EmbeddedResourceName = "WSASClient.Data.stations.txt";
     public const int MinStationUtf8Bytes = 1;
     public const int MaxStationUtf8Bytes = 100;
 

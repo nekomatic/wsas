@@ -47,9 +47,9 @@ internal sealed class StationAccumulator : IStationAccumulator
         _slots = ArrayPool<StationSlot>.Shared.Rent(_slotCapacity);
         _camelCaseNames = ArrayPool<string>.Shared.Rent(_slotCapacity);
 
-        int initialArenaSize = (int)System.Math.Min(
+        int initialArenaSize = (int)Math.Min(
             int.MaxValue,
-            System.Math.Max(256L, (long)_slotCapacity * DefaultAverageKeyBytes));
+            Math.Max(256L, (long)_slotCapacity * DefaultAverageKeyBytes));
         _keyArena = ArrayPool<byte>.Shared.Rent(initialArenaSize);
     }
 
@@ -354,7 +354,7 @@ internal sealed class StationAccumulator : IStationAccumulator
 
     private void GrowSlots()
     {
-        int newCapacity = (int)System.Math.Min(_options.MaxUniqueStations, (long)_slotCapacity * 2L);
+        int newCapacity = (int)Math.Min(_options.MaxUniqueStations, _slotCapacity * 2L);
         if (newCapacity <= _slotCapacity)
         {
             newCapacity = _slotCapacity + 1;

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -11,6 +12,7 @@ using WSAS.Service.IntegrationTests.Infrastructure;
 namespace WSAS.Service.IntegrationTests.Http;
 
 [TestClass]
+[SuppressMessage("ReSharper", "MergeIntoPattern")]
 public sealed class ServiceLifecycleLoggingTests
 {
     [TestMethod(DisplayName = "Emits startup, configuration, and graceful shutdown lifecycle logs without leaking API keys.")]
@@ -19,13 +21,7 @@ public sealed class ServiceLifecycleLoggingTests
         var provider = new RecordingLoggerProvider();
 
         await using (var baseFactory = new WsasWebApplicationFactory(environmentName: "Development"))
-        await using (WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureLogging(logging =>
-            {
-                logging.AddProvider(provider);
-            });
-        }))
+        await using (WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => { logging.AddProvider(provider); }); }))
         {
             using HttpClient client = factory.CreateClient();
             client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
@@ -58,13 +54,7 @@ public sealed class ServiceLifecycleLoggingTests
         var provider = new RecordingLoggerProvider();
 
         await using (var baseFactory = new WsasWebApplicationFactory(environmentName: "Production"))
-        await using (WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureLogging(logging =>
-            {
-                logging.AddProvider(provider);
-            });
-        }))
+        await using (WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => { logging.AddProvider(provider); }); }))
         {
             using HttpClient client = factory.CreateClient();
             client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
@@ -120,10 +110,7 @@ public sealed class ServiceLifecycleLoggingTests
         const string badKey = "attacker-supplied-bad-key-1234567890";
 
         await using var baseFactory = new WsasWebApplicationFactory(environmentName: "Production");
-        await using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureLogging(logging => logging.AddProvider(provider));
-        });
+        await using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => logging.AddProvider(provider)); });
 
         using HttpClient client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Api-Key", badKey);

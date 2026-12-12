@@ -5,10 +5,10 @@ namespace WSAS.Core.Options;
 public sealed class WsasCoreOptions
 {
     public const string SectionName = "Wsas:Core";
-    public const int DefaultInitialCapacity = 1_024;
-    public const int DefaultMaxUniqueStations = 100_000;
-    public const int DefaultMaxLineBytes = 1_024;
-    public const int DefaultFlushBatchSize = 256;
+    private const int DefaultInitialCapacity = 1_024;
+    private const int DefaultMaxUniqueStations = 100_000;
+    private const int DefaultMaxLineBytes = 1_024;
+    private const int DefaultFlushBatchSize = 256;
 
     [ConfigurationKeyName("InitialCapacity")]
     public int InitialCapacity { get; set; } = DefaultInitialCapacity;

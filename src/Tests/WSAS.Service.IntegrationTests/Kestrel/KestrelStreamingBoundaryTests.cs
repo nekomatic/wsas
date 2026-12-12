@@ -8,16 +8,10 @@ namespace WSAS.Service.IntegrationTests.Kestrel;
 [TestClass]
 public sealed class KestrelStreamingBoundaryTests
 {
-    private sealed class LargeChunkedJsonlContent : HttpContent
+    private sealed class LargeChunkedJsonlContent(long targetBytes) : HttpContent
     {
-        private readonly long _targetBytes;
         private readonly byte[] _recordHamburg = JsonlPayloadBuilder.MeasurementLineUtf8(BakedStations.HamburgLower, 10.0);
         private readonly byte[] _recordBerlin = JsonlPayloadBuilder.MeasurementLineUtf8(BakedStations.BerlinUpper, -20.0);
-
-        public LargeChunkedJsonlContent(long targetBytes)
-        {
-            _targetBytes = targetBytes;
-        }
 
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
         {
@@ -25,10 +19,10 @@ public sealed class KestrelStreamingBoundaryTests
             long totalWritten = 0;
             bool toggle = false;
 
-            while (totalWritten < _targetBytes)
+            while (totalWritten < targetBytes)
             {
                 int offset = 0;
-                while (totalWritten + offset < _targetBytes)
+                while (totalWritten + offset < targetBytes)
                 {
                     byte[] next = toggle ? _recordBerlin : _recordHamburg;
                     if (offset + next.Length > buffer.Length)

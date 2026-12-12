@@ -63,7 +63,7 @@ public sealed class WeatherAggregationConcurrencyTests
                 }
 
                 Dictionary<string, StationAggregateResult> map = actual.ToDictionary(r => r.StationName, StringComparer.Ordinal);
-                Assert.AreEqual((decimal)workerId, map[group.ExpectedCamelCase].Mean);
+                Assert.AreEqual(workerId, map[group.ExpectedCamelCase].Mean);
                 Assert.AreEqual(offsetTemp, map[uniqueStation].Mean);
             })
             .ToArray();

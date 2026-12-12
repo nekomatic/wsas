@@ -9,6 +9,7 @@ public sealed class AggregationErrorTests
     public void HasLineNumber_DistinguishesSessionAndLineErrors()
     {
         var sessionError = new AggregationError(AggregationErrorCode.InvalidState, "Session fault");
+        // ReSharper disable once RedundantArgumentDefaultValue
         var explicitZeroError = new AggregationError(AggregationErrorCode.Canceled, "Canceled", 0);
         var negativeLineError = new AggregationError(AggregationErrorCode.MalformedJson, "Negative", -1);
         var lineError = new AggregationError(AggregationErrorCode.InvalidTemperature, "Bad temp", 15);

@@ -1,10 +1,12 @@
-﻿using System.Text;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using WSAS.Client.Cli;
 using WSAS.Client.Configuration;
 using WSAS.Client.Http;
 
 namespace WSAS.Client;
 
+[SuppressMessage("ReSharper", "MethodHasAsyncOverload")]
 internal static class Program
 {
     public static async Task<int> Main(string[] args)

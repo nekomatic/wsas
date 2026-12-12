@@ -70,6 +70,7 @@ internal static class WeatherAggregationEndpoints
         catch (BadHttpRequestException ex)
         {
             WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, ex.Message);
+            // ReSharper disable once UseObjectOrCollectionInitializer
             ProblemDetails problem = new()
             {
                 Status = ex.StatusCode,

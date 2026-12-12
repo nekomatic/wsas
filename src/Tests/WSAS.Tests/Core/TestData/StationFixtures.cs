@@ -67,7 +67,7 @@ internal static class StationFixtures
         var segments = new List<byte[]>();
         for (int offset = 0; offset < data.Length; offset += segmentSize)
         {
-            int len = System.Math.Min(segmentSize, data.Length - offset);
+            int len = Math.Min(segmentSize, data.Length - offset);
             segments.Add(data.AsSpan(offset, len).ToArray());
         }
 

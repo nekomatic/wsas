@@ -7,7 +7,7 @@ internal sealed class WsasAuthenticationOptionsPostConfigure : IPostConfigureOpt
     public void PostConfigure(string? name, WsasAuthenticationOptions options)
     {
         // Normalize null/blank to string.Empty so startup validation fails fast if ApiKey or HeaderName is missing/empty.
-        options.ApiKey = options.ApiKey?.Trim() ?? string.Empty;
-        options.HeaderName = options.HeaderName?.Trim() ?? string.Empty;
+        options.ApiKey = options.ApiKey.Trim();
+        options.HeaderName = options.HeaderName.Trim();
     }
 }

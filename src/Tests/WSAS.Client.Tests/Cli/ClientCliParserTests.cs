@@ -1,8 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
 using WSAS.Client.Cli;
 
 namespace WSAS.Client.Tests.Cli;
 
 [TestClass]
+[SuppressMessage("ReSharper", "UseCollectionExpression")]
 public sealed class ClientCliParserTests
 {
     [TestMethod(DisplayName = "Parses all options across short, long, and equals syntax.")]

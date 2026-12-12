@@ -5,11 +5,11 @@ namespace WSAS.Core.StressTests.Cli;
 
 internal static class StressCliCommandFactory
 {
-    public const int DefaultSessions = 1;
-    public const long DefaultItems = 1_000_000;
-    public const int DefaultConcurrency = 1;
-    public const int DefaultChunkBytes = 65_536;
-    public const int MinChunkBytes = 512;
+    private const int DefaultSessions = 1;
+    private const long DefaultItems = 1_000_000;
+    private const int DefaultConcurrency = 1;
+    private const int DefaultChunkBytes = 65_536;
+    private const int MinChunkBytes = 512;
 
     public static RootCommand BuildRootCommand()
     {

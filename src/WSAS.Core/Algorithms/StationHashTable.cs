@@ -12,14 +12,14 @@ internal static class StationHashTable
     public static int ComputeInitialBucketCount(int initialCapacity)
     {
         // Round 2x initial capacity up to a power of 2 for <= 50% starting load.
-        ulong minBuckets = (ulong)System.Math.Max(2, initialCapacity) * 2UL;
+        ulong minBuckets = (ulong)Math.Max(2, initialCapacity) * 2UL;
         ulong rounded = BitOperations.RoundUpToPowerOf2(minBuckets);
-        return (int)System.Math.Min(rounded, (ulong)MaxBucketCount);
+        return (int)Math.Min(rounded, MaxBucketCount);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool ShouldGrowBuckets(int nextSlotCount, int bucketCount)
-        => (long)nextSlotCount * 2L > bucketCount;
+        => nextSlotCount * 2L > bucketCount;
 
     public static int FindSlotIndex(
         ReadOnlySpan<int> buckets,

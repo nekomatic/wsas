@@ -91,6 +91,7 @@ internal struct StationStats
             case MidpointRounding.ToEven:
                 roundAwayFromZero = absRemDoubled > countUnsigned || (absRemDoubled == countUnsigned && (quotient & 1L) != 0);
                 break;
+            // ReSharper disable once UnreachableSwitchCaseDueToIntegerAnalysis
             default:
                 return false;
         }

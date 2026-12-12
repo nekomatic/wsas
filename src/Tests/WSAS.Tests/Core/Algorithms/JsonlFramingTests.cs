@@ -15,7 +15,7 @@ public sealed class JsonlFramingTests
     {
         public readonly List<(long PhysicalLine, string LineText)> Lines = [];
         public AggregationError? ForcedError { get; init; }
-        public long FailOnPhysicalLine { get; init; } = -1;
+        private long FailOnPhysicalLine { get; init; } = -1;
 
         public bool TryConsumeLine(
             ReadOnlySpan<byte> lineSpan,

@@ -36,8 +36,8 @@ public sealed class StationHashTableTests
         byte[] arena = Encoding.UTF8.GetBytes("alphaalphabeta");
         StationSlot[] slots =
         [
-            new(0x1007UL, 0, 5, StationStats.Create(10)),  // "alpha"
-            new(0x1007UL, 5, 9, StationStats.Create(20))   // "alphabeta"
+            new(0x1007UL, 0, 5, StationStats.Create(10)), // "alpha"
+            new(0x1007UL, 5, 9, StationStats.Create(20)) // "alphabeta"
         ];
         int[] buckets = new int[8];
         buckets[7] = 1; // slot 0 + 1
@@ -77,7 +77,6 @@ public sealed class StationHashTableTests
     [TestMethod(DisplayName = "Clears dirty target buffer entries and reinserts all slots cleanly when rehashing buckets.")]
     public void RehashBuckets_ClearsDirtyBufferAndPreservesAllSlots()
     {
-        byte[] arena = "ab"u8.ToArray();
         StationSlot[] slots =
         [
             new(0x0007UL, 0, 1, StationStats.Create(10)),

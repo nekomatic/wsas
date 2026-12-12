@@ -15,7 +15,7 @@ internal static class StationName
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Result<AggregationError, Unit> ValidateByteLength(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
     {
-        if ((uint)(utf8Name.Length - MinByteLength) > (uint)(MaxByteLength - MinByteLength))
+        if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {
             return Result<AggregationError, Unit>.Err(new AggregationError(
                 AggregationErrorCode.InvalidStationName,
@@ -31,7 +31,7 @@ internal static class StationName
         Span<byte> destination,
         long lineNumber = 0)
     {
-        if ((uint)(utf8Name.Length - MinByteLength) > (uint)(MaxByteLength - MinByteLength))
+        if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {
             return Result<AggregationError, int>.Err(new AggregationError(
                 AggregationErrorCode.InvalidStationName,
@@ -55,7 +55,7 @@ internal static class StationName
                 return FoldUnicodeUtf8(utf8Name, destination, i, lineNumber);
             }
 
-            if ((uint)(b - (byte)'\t') <= (uint)((byte)'\r' - (byte)'\t'))
+            if ((uint)(b - (byte)'\t') <= (byte)'\r' - (byte)'\t')
             {
                 // Normalize individual ASCII whitespace characters 1-to-1 to ASCII space without collapsing or trimming.
                 destination[i] = (byte)' ';
@@ -76,6 +76,7 @@ internal static class StationName
         const ulong fnvPrime = 1099511628211UL;
 
         ulong hash = fnvOffsetBasis ^ seed;
+        // ReSharper disable once ForCanBeConvertedToForeach
         for (int i = 0; i < foldedUtf8.Length; i++)
         {
             hash ^= foldedUtf8[i];
@@ -93,7 +94,7 @@ internal static class StationName
 
     public static Result<AggregationError, string> TryToCamelCase(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
     {
-        if ((uint)(utf8Name.Length - MinByteLength) > (uint)(MaxByteLength - MinByteLength))
+        if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {
             return Result<AggregationError, string>.Err(new AggregationError(
                 AggregationErrorCode.InvalidStationName,

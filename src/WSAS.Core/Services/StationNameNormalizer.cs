@@ -12,10 +12,6 @@ internal sealed class StationNameNormalizer : IStationNameNormalizer
     public const int MaxByteLength = StationName.MaxByteLength;
     public const int MaxFoldedByteBufferSize = StationName.MaxFoldedByteBufferSize;
 
-    internal StationNameNormalizer()
-    {
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Result<AggregationError, Unit> ValidateByteLength(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
         => StationName.ValidateByteLength(utf8Name, lineNumber);

@@ -10,7 +10,7 @@ namespace WSAS.Service.IntegrationTests.Infrastructure;
 /// </summary>
 internal static class JsonlPayloadBuilder
 {
-    public static string Measurement(string stationName, double temperature)
+    private static string Measurement(string stationName, double temperature)
     {
         string encodedName = EncodeStationName(stationName);
         return string.Create(

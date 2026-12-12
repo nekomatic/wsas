@@ -8,12 +8,12 @@ internal static class JsonlFraming
 {
     public const int StackCopyThreshold = 1_024;
 
-    public static ReadOnlySpan<byte> TrimTrailingCr(ReadOnlySpan<byte> lineSpan)
+    private static ReadOnlySpan<byte> TrimTrailingCr(ReadOnlySpan<byte> lineSpan)
         => !lineSpan.IsEmpty && lineSpan[^1] == (byte)'\r'
             ? lineSpan[..^1]
             : lineSpan;
 
-    public static bool ShouldSkipEmptyLine(ReadOnlySpan<byte> lineSpan)
+    private static bool ShouldSkipEmptyLine(ReadOnlySpan<byte> lineSpan)
         => lineSpan.IsEmpty;
 
     public static bool ProcessChunk<TConsumer>(
@@ -91,7 +91,7 @@ internal static class JsonlFraming
         return true;
     }
 
-    public static bool TryDispatchLine<TConsumer>(
+    private static bool TryDispatchLine<TConsumer>(
         ReadOnlySequence<byte> lineSequence,
         bool stripTrailingCr,
         int maxLineBytes,

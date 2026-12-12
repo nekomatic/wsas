@@ -11,7 +11,7 @@ internal static class Measurments
     // Single unsigned comparison checks [-999, 999] tenths in one branch.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsValidTenths(short tenths)
-        => (uint)(tenths - MinValidTenths) <= (uint)(MaxValidTenths - MinValidTenths);
+        => (uint)(tenths - MinValidTenths) <= MaxValidTenths - MinValidTenths;
 
     public static bool TryParseTenths(ReadOnlySpan<byte> utf8Bytes, out short tenths)
     {
@@ -89,10 +89,6 @@ internal static class Measurments
 
         // Combine into fixed-point tenths (-0.0 normalizes cleanly to 0).
         int value = whole * 10 + frac;
-        if (value > MaxValidTenths)
-        {
-            return false;
-        }
 
         tenths = (short)(negative ? -value : value);
         return true;

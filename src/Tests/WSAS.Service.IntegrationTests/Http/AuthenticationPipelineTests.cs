@@ -14,27 +14,21 @@ namespace WSAS.Service.IntegrationTests.Http;
 [TestClass]
 public sealed class AuthenticationPipelineTests
 {
-    private sealed class CountingAggregatorFactory : IWeatherAggregatorFactory
+    private sealed class CountingAggregatorFactory(IWeatherAggregatorFactory inner) : IWeatherAggregatorFactory
     {
-        private readonly IWeatherAggregatorFactory _inner;
         public int CreateCount => _createCount;
         private int _createCount;
-
-        public CountingAggregatorFactory(IWeatherAggregatorFactory inner)
-        {
-            _inner = inner;
-        }
 
         public IWeatherAggregator Create()
         {
             Interlocked.Increment(ref _createCount);
-            return _inner.Create();
+            return inner.Create();
         }
 
         public IWeatherAggregator Create(string correlationId)
         {
             Interlocked.Increment(ref _createCount);
-            return _inner.Create(correlationId);
+            return inner.Create(correlationId);
         }
     }
 
@@ -47,7 +41,7 @@ public sealed class AuthenticationPipelineTests
         };
 
         using var factory = new WsasWebApplicationFactory(overrides, environmentName: "Production");
-        Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        Assert.Throws<OptionsValidationException>(factory.CreateClient);
     }
 
     [TestMethod(DisplayName = "Rejects missing, empty, invalid, and duplicate X-Api-Key headers with 401 ProblemDetails across all routes.")]

@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using WSAS.Service.Auth;
@@ -34,6 +33,7 @@ internal sealed class ApiKeyAuthenticationMiddleware(
         context.Response.Headers.Connection = "close";
         context.Response.ContentType = ProblemContentType;
 
+        // ReSharper disable once UseObjectOrCollectionInitializer
         ProblemDetails problem = new()
         {
             Status = StatusCodes.Status401Unauthorized,

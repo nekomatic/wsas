@@ -28,7 +28,7 @@ public sealed class WeatherAggregationLifecycleTests
 
         while (offset < bytes.Length)
         {
-            int take = System.Math.Min(chunkSize, bytes.Length - offset);
+            int take = Math.Min(chunkSize, bytes.Length - offset);
             byte[] slice = bytes.AsSpan(offset, take).ToArray();
             offset += take;
             bool isFinal = offset == bytes.Length;

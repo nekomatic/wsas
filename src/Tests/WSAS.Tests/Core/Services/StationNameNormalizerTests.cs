@@ -13,7 +13,7 @@ public sealed class StationNameNormalizerTests
     [TestMethod(DisplayName = "Delegates length validation, folding, hashing, and Camel Case normalization cleanly to StationName.")]
     public void NormalizerMembers_DelegateToAlgorithmsConsistentResults()
     {
-        byte[] input = Encoding.UTF8.GetBytes("ST. JOHN'S");
+        byte[] input = "ST. JOHN'S"u8.ToArray();
         Span<byte> foldedBuffer = stackalloc byte[StationNameNormalizer.MaxFoldedByteBufferSize];
 
         Assert.IsTrue(_normalizer.ValidateByteLength(input, 1).TryGetValue(out _));

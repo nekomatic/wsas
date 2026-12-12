@@ -15,7 +15,7 @@ internal static class WeatherClientRunner
     {
         if (!BakedStationsLoader.TryLoad(out string[] stations, out string? stationError))
         {
-            stderr.WriteLine(stationError);
+            await stderr.WriteLineAsync(stationError);
             return ExitCodes.RuntimeError;
         }
 
@@ -41,7 +41,7 @@ internal static class WeatherClientRunner
                 string errorSummary = await ProblemDetailsFormatter
                     .ReadAndFormatAsync(response, cancellationToken)
                     .ConfigureAwait(false);
-                stderr.WriteLine(errorSummary);
+                await stderr.WriteLineAsync(errorSummary);
                 return ExitCodes.RuntimeError;
             }
 
@@ -54,22 +54,22 @@ internal static class WeatherClientRunner
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            stderr.WriteLine("Operation canceled.");
+            await stderr.WriteLineAsync("Operation canceled.");
             return ExitCodes.Canceled;
         }
         catch (OperationCanceledException)
         {
-            stderr.WriteLine($"Request timed out after {options.Timeout.TotalSeconds:0.#}s.");
+            await stderr.WriteLineAsync($"Request timed out after {options.Timeout.TotalSeconds:0.#}s.");
             return ExitCodes.RuntimeError;
         }
         catch (HttpRequestException ex)
         {
-            stderr.WriteLine($"HTTP transport error connecting to '{options.EndpointUri}': {ex.Message}");
+            await stderr.WriteLineAsync($"HTTP transport error connecting to '{options.EndpointUri}': {ex.Message}");
             return ExitCodes.RuntimeError;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            stderr.WriteLine($"I/O error writing output: {ex.Message}");
+            await stderr.WriteLineAsync($"I/O error writing output: {ex.Message}");
             return ExitCodes.RuntimeError;
         }
         finally

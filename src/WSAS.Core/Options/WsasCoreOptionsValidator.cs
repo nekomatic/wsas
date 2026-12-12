@@ -4,10 +4,6 @@ namespace WSAS.Core.Options;
 
 internal sealed class WsasCoreOptionsValidator : IValidateOptions<WsasCoreOptions>
 {
-    internal WsasCoreOptionsValidator()
-    {
-    }
-
     public ValidateOptionsResult Validate(string? name, WsasCoreOptions options)
     {
         if (options.MaxUniqueStations <= 0)

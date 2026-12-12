@@ -204,13 +204,6 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                 $"Cannot write results while session is in state '{_state}'."));
         }
 
-        if (destination is null)
-        {
-            return Result<AggregationError, Unit>.Err(new AggregationError(
-                AggregationErrorCode.InvalidState,
-                "Destination PipeWriter must not be null."));
-        }
-
         try
         {
             Result<AggregationError, Unit> writeResult = await _writer
@@ -282,24 +275,15 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         return ValueTask.CompletedTask;
     }
 
-    private readonly struct SessionLineConsumer : IJsonlLineConsumer
+    private readonly struct SessionLineConsumer(IJsonlRecordParser parser, IStationAccumulator accumulator) : IJsonlLineConsumer
     {
-        private readonly IJsonlRecordParser _parser;
-        private readonly IStationAccumulator _accumulator;
-
-        public SessionLineConsumer(IJsonlRecordParser parser, IStationAccumulator accumulator)
-        {
-            _parser = parser;
-            _accumulator = accumulator;
-        }
-
         public bool TryConsumeLine(
             ReadOnlySpan<byte> lineSpan,
             Span<byte> unescapeScratch,
             long physicalLineNumber,
             out AggregationError error)
         {
-            Result<AggregationError, Unit> parseResult = _parser.TryParseLine(
+            Result<AggregationError, Unit> parseResult = parser.TryParseLine(
                 lineSpan,
                 unescapeScratch,
                 physicalLineNumber,
@@ -311,7 +295,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                 return false;
             }
 
-            Result<AggregationError, Unit> recordResult = _accumulator.TryRecord(
+            Result<AggregationError, Unit> recordResult = accumulator.TryRecord(
                 stationUtf8,
                 temperatureTenths,
                 physicalLineNumber);
@@ -334,50 +318,28 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         WsasCoreLogMessages.SessionFailed(_logger, CorrelationId, error.Code, error.LineNumber, error.Message);
     }
 
-    private sealed class StationResultAsyncEnumerable : IAsyncEnumerable<StationAggregateResult>
+    private sealed class StationResultAsyncEnumerable(
+        WeatherAggregatorSession session,
+        StationAggregateEntry[] entries,
+        CancellationToken defaultToken) : IAsyncEnumerable<StationAggregateResult>
     {
-        private readonly WeatherAggregatorSession _session;
-        private readonly StationAggregateEntry[] _entries;
-        private readonly CancellationToken _defaultToken;
+        public IAsyncEnumerator<StationAggregateResult> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+            => new Enumerator(session, entries, defaultToken, cancellationToken);
 
-        public StationResultAsyncEnumerable(
+        private sealed class Enumerator(
             WeatherAggregatorSession session,
             StationAggregateEntry[] entries,
-            CancellationToken defaultToken)
+            CancellationToken defaultToken,
+            CancellationToken enumerationToken)
+            : IAsyncEnumerator<StationAggregateResult>
         {
-            _session = session;
-            _entries = entries;
-            _defaultToken = defaultToken;
-        }
-
-        public IAsyncEnumerator<StationAggregateResult> GetAsyncEnumerator(CancellationToken cancellationToken = default)
-            => new Enumerator(_session, _entries, _defaultToken, cancellationToken);
-
-        private sealed class Enumerator : IAsyncEnumerator<StationAggregateResult>
-        {
-            private readonly WeatherAggregatorSession _session;
-            private readonly StationAggregateEntry[] _entries;
-            private readonly CancellationToken _defaultToken;
-            private readonly CancellationToken _enumerationToken;
             private int _index = -1;
-
-            public Enumerator(
-                WeatherAggregatorSession session,
-                StationAggregateEntry[] entries,
-                CancellationToken defaultToken,
-                CancellationToken enumerationToken)
-            {
-                _session = session;
-                _entries = entries;
-                _defaultToken = defaultToken;
-                _enumerationToken = enumerationToken;
-            }
 
             public StationAggregateResult Current
             {
                 get
                 {
-                    ref readonly StationAggregateEntry entry = ref _entries[_index];
+                    ref readonly StationAggregateEntry entry = ref entries[_index];
                     return new StationAggregateResult(
                         entry.StationName,
                         Measurments.TenthsToDecimal(entry.MinTenths),
@@ -388,16 +350,16 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
             public ValueTask<bool> MoveNextAsync()
             {
-                _defaultToken.ThrowIfCancellationRequested();
-                _enumerationToken.ThrowIfCancellationRequested();
+                defaultToken.ThrowIfCancellationRequested();
+                enumerationToken.ThrowIfCancellationRequested();
 
-                if (_session._state != SessionState.Completed)
+                if (session._state != SessionState.Completed)
                 {
                     return ValueTask.FromResult(false);
                 }
 
                 int next = _index + 1;
-                if (next >= _entries.Length)
+                if (next >= entries.Length)
                 {
                     return ValueTask.FromResult(false);
                 }

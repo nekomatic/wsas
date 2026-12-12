@@ -27,6 +27,7 @@ internal static class WsasErrorHttpMapper
     {
         (int statusCode, string title) = MapStatus(error.Code);
 
+        // ReSharper disable once UseObjectOrCollectionInitializer
         ProblemDetails problem = new()
         {
             Status = statusCode,
