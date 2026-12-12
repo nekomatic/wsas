@@ -96,7 +96,8 @@ Because this is a non-production technical assessment, the implementation relies
 
 ## 4. Quick Start (PowerShell Script Workflow)
 
-Run the following scripts from the repository root in PowerShell:
+> [!IMPORTANT]
+> **Working directory requirement:** All PowerShell scripts (`.\*.ps1`) and direct `WSASClient.exe` commands in this section **must be run from the root of the workspace** (the directory containing `WSAS.slnx`), so relative paths such as `build\client\client.config.json`, `build\output\results.jsonl`, and `docker\docker-compose.yml` resolve consistently.
 
 ### Step 1: Select a Free Host Port
 Finds an available TCP port (`8080..8999`), saves `WSAS_PORT` into `build/runtime/service.env`, and prints it:
@@ -163,16 +164,19 @@ Press `Ctrl+C` during a run to cancel cleanly: the client aborts the HTTP upload
 
 ## 5. Raw CLI Operations (Without PowerShell Scripts)
 
+> [!IMPORTANT]
+> **Working directory requirement:** Every `dotnet`, `docker`, `docker compose`, `WSASClient.exe`, and `curl.exe` command below **must be executed from the root of the workspace** (the directory containing `WSAS.slnx`).
+
 Every build, test, run, publish, and probe operation can be executed directly with standard `dotnet`, `docker`, `docker compose`, and `curl.exe` commands without invoking any `*.ps1` script.
 
 ### Build Solution & Run Automated Tests
 
 ```powershell
 # Build entire solution in Release (also runs AOT/trim and configuration source-gen analyzers)
-dotnet build Broadridge-vs.slnx -c Release
+dotnet build WSAS.slnx -c Release
 
 # Run all test suites across the solution (Microsoft.Testing.Platform)
-dotnet test --solution Broadridge-vs.slnx -c Release --no-build
+dotnet test --solution WSAS.slnx -c Release --no-build
 
 # Or run individual test projects directly
 dotnet test --project src/Tests/WSAS.Tests/WSAS.Tests.csproj -c Release

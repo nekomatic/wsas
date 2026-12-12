@@ -65,7 +65,7 @@ if (-not (Test-Path -LiteralPath $exePath)) {
 $envValues = Read-EnvFile -Path $EnvFile
 $port = if ($envValues.ContainsKey('WSAS_PORT') -and -not [string]::IsNullOrWhiteSpace($envValues['WSAS_PORT'])) { $envValues['WSAS_PORT'] } else { '8080' }
 $apiKey = if ($envValues.ContainsKey('WSAS_API_KEY')) { $envValues['WSAS_API_KEY'] } else { '' }
-$defaultResultsFile = Join-Path (Resolve-Path -LiteralPath $outputResultsDir).Path 'results.jsonl'
+$defaultResultsFile = './build/output/results.jsonl'
 
 $configObj = [ordered]@{
     url            = "http://localhost:$port"
