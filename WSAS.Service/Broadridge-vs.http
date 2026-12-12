@@ -1,6 +1,0 @@
-@Broadridge_vs_HostAddress = http://localhost:5264
-
-GET {{Broadridge_vs_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###

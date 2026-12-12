@@ -2,7 +2,7 @@
   <Project Path="WSAS.Common/WSAS.Common.csproj" />
   <Project Path="WSAS.Core.StressTests/WSAS.Core.StressTests.csproj" />
   <Project Path="WSAS.Core/WSAS.Core.csproj" />
-  <Project Path="WSAS.Service.StressTests/WSAS.Service.StressTests.csproj" />
+  <Project Path="WSAS.Service.IntegrationTests/WSAS.Service.IntegrationTests.csproj" />
   <Project Path="WSAS.Service/WSAS.Service.csproj" />
   <Project Path="WSAS.TestClient/WSAS.TestClient.csproj" />
   <Project Path="WSAS.Tests/WSAS.Tests.csproj" />

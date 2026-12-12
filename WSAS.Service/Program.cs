@@ -1,48 +1,97 @@
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using WSAS.Core.DependencyInjection;
+using WSAS.Service.Auth;
+using WSAS.Service.Endpoints;
+using WSAS.Service.Middleware;
+using WSAS.Service.Options;
+using WSAS.Service.Serialization;
 
-namespace Broadridge_vs
+namespace WSAS.Service;
+
+public partial class Program
 {
-    public class Program
+    public static void Main(string[] args)
     {
-        public static void Main(string[] args)
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
+
+        builder.WebHost.ConfigureKestrel(serverOptions =>
         {
-            var builder = WebApplication.CreateBuilder(args);
+            serverOptions.Limits.MaxRequestBodySize = null;
+            serverOptions.Limits.MinRequestBodyDataRate = null;
+        });
 
-            // Add services to the container.
-            builder.Services.AddAuthorization();
+        builder.Services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.TypeInfoResolverChain.Insert(0, WsasServiceJsonContext.Default);
+        });
 
-            // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-            builder.Services.AddOpenApi();
-
-            var app = builder.Build();
-
-            // Configure the HTTP request pipeline.
-            if (app.Environment.IsDevelopment())
+        builder.Services.AddOptions<WsasAuthenticationOptions>()
+            .Configure<IConfiguration>(static (options, configuration) =>
             {
-                app.MapOpenApi();
+                IConfigurationSection section = configuration.GetSection(WsasAuthenticationOptions.SectionName);
+                options.ApiKey = section[nameof(WsasAuthenticationOptions.ApiKey)] ?? string.Empty;
+
+                string? headerName = section[nameof(WsasAuthenticationOptions.HeaderName)];
+                if (!string.IsNullOrWhiteSpace(headerName))
+                {
+                    options.HeaderName = headerName;
+                }
+
+                if (int.TryParse(section[nameof(WsasAuthenticationOptions.MaxHeaderBytes)], out int maxHeaderBytes))
+                {
+                    options.MaxHeaderBytes = maxHeaderBytes;
+                }
+            })
+            .ValidateOnStart();
+
+        builder.Services.AddSingleton<IPostConfigureOptions<WsasAuthenticationOptions>, WsasAuthenticationOptionsPostConfigure>();
+        builder.Services.AddSingleton<IValidateOptions<WsasAuthenticationOptions>, WsasAuthenticationOptionsValidator>();
+        builder.Services.AddSingleton<ApiKeyValidator>();
+
+        builder.Services.AddWsasCore(coreOptions =>
+        {
+            IConfigurationSection coreSection = builder.Configuration.GetSection("Wsas:Core");
+            if (int.TryParse(coreSection["InitialCapacity"], out int initialCapacity))
+            {
+                coreOptions.InitialCapacity = initialCapacity;
             }
 
-            app.UseAuthorization();
-
-            var summaries = new[]
+            if (int.TryParse(coreSection["MaxUniqueStations"], out int maxUniqueStations))
             {
-                "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-            };
+                coreOptions.MaxUniqueStations = maxUniqueStations;
+            }
 
-            app.MapGet("/weatherforecast", (HttpContext httpContext) =>
+            if (int.TryParse(coreSection["MaxLineBytes"], out int maxLineBytes))
             {
-                var forecast = Enumerable.Range(1, 5).Select(index =>
-                    new WeatherForecast
-                    {
-                        Date = DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-                        TemperatureC = Random.Shared.Next(-20, 55),
-                        Summary = summaries[Random.Shared.Next(summaries.Length)]
-                    })
-                    .ToArray();
-                return forecast;
-            })
-            .WithName("GetWeatherForecast");
+                coreOptions.MaxLineBytes = maxLineBytes;
+            }
 
-            app.Run();
+            if (Enum.TryParse(coreSection["RoundingMode"], ignoreCase: true, out MidpointRounding roundingMode))
+            {
+                coreOptions.RoundingMode = roundingMode;
+            }
+
+            if (int.TryParse(coreSection["FlushBatchSize"], out int flushBatchSize))
+            {
+                coreOptions.FlushBatchSize = flushBatchSize;
+            }
+        });
+
+        builder.Services.AddProblemDetails();
+        builder.Services.AddOpenApi();
+
+        WebApplication app = builder.Build();
+
+        app.UseMiddleware<ApiKeyAuthenticationMiddleware>();
+
+        if (app.Environment.IsDevelopment())
+        {
+            app.MapOpenApi();
         }
+
+        app.MapWeatherAggregationEndpoints();
+
+        app.Run();
     }
 }

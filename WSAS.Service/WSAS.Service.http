@@ -1,0 +1,23 @@
+@WSAS_Service_HostAddress = http://localhost:5264
+@WSAS_ApiKey = wsas-dev-local-only-not-for-production
+
+### Health Check (Requires API Key)
+GET {{WSAS_Service_HostAddress}}/health
+X-Api-Key: {{WSAS_ApiKey}}
+
+### Unauthorized Check (Expected 401)
+POST {{WSAS_Service_HostAddress}}/api/weather/aggregate
+Content-Type: application/x-ndjson
+
+{"stationName":"Hamburg","temperature":12.0}
+
+### Aggregate Weather Station Stream
+POST {{WSAS_Service_HostAddress}}/api/weather/aggregate
+X-Api-Key: {{WSAS_ApiKey}}
+Content-Type: application/x-ndjson
+
+{"stationName":"Hamburg","temperature":12.0}
+{"stationName":"Bulawayo","temperature":8.9}
+{"stationName":"st. john's","temperature":-2.5}
+{"stationName":"ST. JOHN'S","temperature":5.5}
+{"stationName":"hamburg","temperature":34.2}

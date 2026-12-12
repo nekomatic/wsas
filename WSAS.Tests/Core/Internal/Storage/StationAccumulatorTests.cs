@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
@@ -282,14 +283,25 @@ public sealed class StationAccumulatorTests
             Encoding.UTF8.GetBytes("Київ")
         ];
 
-        // Warm up unique stations and JIT once before measuring thread allocations.
+        // Warm up unique stations, Tiered Compilation, and Dynamic PGO past Tier 0 before measuring.
         foreach (byte[] station in stations)
         {
             Assert.IsTrue(accumulator.TryRecord(station, 120).TryGetValue(out _));
         }
 
+        ExecuteSteadyStateBatch(accumulator, stations, 500);
+
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20_000; i++)
+        ExecuteSteadyStateBatch(accumulator, stations, 20_000);
+        long after = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.AreEqual(0L, after - before);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ExecuteSteadyStateBatch(StationAccumulator accumulator, byte[][] stations, int iterations)
+    {
+        for (int i = 0; i < iterations; i++)
         {
             byte[] station = stations[i % stations.Length];
             short tenths = (short)((i % 199) - 99);
@@ -299,8 +311,5 @@ public sealed class StationAccumulatorTests
                 Assert.Fail("Expected steady-state TryRecord to succeed.");
             }
         }
-        long after = GC.GetAllocatedBytesForCurrentThread();
-
-        Assert.AreEqual(0L, after - before);
     }
 }
