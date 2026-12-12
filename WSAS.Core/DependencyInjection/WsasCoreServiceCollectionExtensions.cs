@@ -29,7 +29,7 @@ public static class WsasCoreServiceCollectionExtensions
         services.Configure(configure);
 
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IValidateOptions<WsasCoreOptions>>(static _ => new WsasCoreOptionsValidator()));
+            ServiceDescriptor.Singleton<IValidateOptions<WsasCoreOptions>>(new WsasCoreOptionsValidator()));
 
         services.TryAddSingleton<IStationNameNormalizer>(static _ => new StationNameNormalizer());
 

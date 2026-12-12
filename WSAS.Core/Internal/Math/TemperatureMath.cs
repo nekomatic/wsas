@@ -67,30 +67,25 @@ internal static class TemperatureMath
             }
         }
 
-        // Fractional part is optional; when '.' is present, require exactly one digit.
-        int frac = 0;
-        if (pos < len)
+        // Fractional part is mandatory: require '.' followed by exactly one digit.
+        if (pos >= len || utf8Bytes[pos] != (byte)'.')
         {
-            if (utf8Bytes[pos] != (byte)'.')
-            {
-                return false;
-            }
-
-            pos++;
-            // Must have exactly one fractional digit after '.'.
-            if (pos != len - 1)
-            {
-                return false;
-            }
-
-            uint fracDigit = (uint)(utf8Bytes[pos] - (byte)'0');
-            if (fracDigit > 9u)
-            {
-                return false;
-            }
-
-            frac = (int)fracDigit;
+            return false;
         }
+
+        pos++;
+        if (pos != len - 1)
+        {
+            return false;
+        }
+
+        uint fracDigit = (uint)(utf8Bytes[pos] - (byte)'0');
+        if (fracDigit > 9u)
+        {
+            return false;
+        }
+
+        int frac = (int)fracDigit;
 
         // Combine into fixed-point tenths (-0.0 normalizes cleanly to 0).
         int value = whole * 10 + frac;

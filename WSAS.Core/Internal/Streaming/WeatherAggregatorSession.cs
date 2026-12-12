@@ -16,8 +16,6 @@ namespace WSAS.Core.Internal.Streaming;
 
 internal sealed class WeatherAggregatorSession : IWeatherAggregator
 {
-    private const int StackCopyThreshold = 1_024;
-
     private enum SessionState
     {
         AcceptingInput,
@@ -34,7 +32,8 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
     private IStationAccumulator? _accumulator;
     private StationAggregateEntry[]? _sortedResults;
     private SessionState _state;
-    private long _lineNumber;
+    private long _physicalLineNumber;
+    private long _recordsProcessed;
     private bool _inputCompleted;
     private bool _hasUnconsumedTail;
 
@@ -69,7 +68,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
                 AggregationErrorCode.InvalidState,
                 $"Cannot push input while session is in state '{_state}'.",
-                _lineNumber)));
+                _physicalLineNumber)));
         }
 
         if (_inputCompleted)
@@ -77,7 +76,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
                 AggregationErrorCode.InvalidState,
                 "Cannot push additional chunks after final stream chunk was already processed.",
-                _lineNumber)));
+                _physicalLineNumber)));
         }
 
         if (cancellationToken.IsCancellationRequested)
@@ -85,18 +84,35 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             var cancelErr = new AggregationError(
                 AggregationErrorCode.Canceled,
                 "Input push was canceled.",
-                _lineNumber);
+                _physicalLineNumber);
             FaultAndDispose(cancelErr);
             return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(cancelErr));
         }
 
         try
         {
-            SequencePosition consumed = utf8Chunk.Start;
-            if (!TryProcessChunk(utf8Chunk, isCompleted, ref consumed, out AggregationError error))
+            Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+            var consumer = new SessionLineConsumer(_parser, _accumulator!);
+
+            if (!JsonlFramingAlgorithms.ProcessChunk(
+                    utf8Chunk,
+                    isCompleted,
+                    _options.MaxLineBytes,
+                    unescapeScratch,
+                    ref _physicalLineNumber,
+                    ref _recordsProcessed,
+                    ref _hasUnconsumedTail,
+                    out SequencePosition consumed,
+                    ref consumer,
+                    out AggregationError error))
             {
                 FaultAndDispose(error);
                 return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(error));
+            }
+
+            if (isCompleted)
+            {
+                _inputCompleted = true;
             }
 
             return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Ok(consumed));
@@ -107,7 +123,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             var unexpectedErr = new AggregationError(
                 AggregationErrorCode.UnexpectedFailure,
                 "Unexpected failure while processing input chunk.",
-                _lineNumber);
+                _physicalLineNumber);
             FaultAndDispose(unexpectedErr);
             return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(unexpectedErr));
         }
@@ -121,7 +137,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(new AggregationError(
                 AggregationErrorCode.InvalidState,
                 $"Cannot complete session in state '{_state}'.",
-                _lineNumber)));
+                _physicalLineNumber)));
         }
 
         if (cancellationToken.IsCancellationRequested)
@@ -129,7 +145,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             var cancelErr = new AggregationError(
                 AggregationErrorCode.Canceled,
                 "Aggregation completion was canceled.",
-                _lineNumber);
+                _physicalLineNumber);
             FaultAndDispose(cancelErr);
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(cancelErr));
         }
@@ -139,7 +155,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             var tailErr = new AggregationError(
                 AggregationErrorCode.InvalidState,
                 "Unconsumed partial line remains; pass isCompleted: true on the final PushAsync call before completing.",
-                _lineNumber + 1);
+                _physicalLineNumber + 1);
             FaultAndDispose(tailErr);
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(tailErr));
         }
@@ -162,7 +178,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             _inputCompleted = true;
             _state = SessionState.Completed;
 
-            var summary = new AggregationSummary(_lineNumber, entries.Length);
+            var summary = new AggregationSummary(_recordsProcessed, entries.Length);
             WsasCoreLogMessages.SessionCompleted(_logger, CorrelationId, summary.LinesProcessed, summary.UniqueStations);
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Ok(summary));
         }
@@ -172,7 +188,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             var unexpectedErr = new AggregationError(
                 AggregationErrorCode.UnexpectedFailure,
                 "Unexpected failure while completing aggregation session.",
-                _lineNumber);
+                _physicalLineNumber);
             FaultAndDispose(unexpectedErr);
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(unexpectedErr));
         }
@@ -267,144 +283,47 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         return ValueTask.CompletedTask;
     }
 
-    private bool TryProcessChunk(
-        ReadOnlySequence<byte> utf8Chunk,
-        bool isCompleted,
-        ref SequencePosition consumed,
-        out AggregationError error)
+    private readonly struct SessionLineConsumer : IJsonlLineConsumer
     {
-        error = default;
-        Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        private readonly IJsonlRecordParser _parser;
+        private readonly IStationAccumulator _accumulator;
 
-        var reader = new SequenceReader<byte>(utf8Chunk);
-        while (reader.TryReadTo(out ReadOnlySequence<byte> line, (byte)'\n', advancePastDelimiter: true))
+        public SessionLineConsumer(IJsonlRecordParser parser, IStationAccumulator accumulator)
         {
-            _lineNumber++;
-            if (!TryProcessSingleLine(line, unescapeScratch, _lineNumber, out error))
+            _parser = parser;
+            _accumulator = accumulator;
+        }
+
+        public bool TryConsumeLine(
+            ReadOnlySpan<byte> lineSpan,
+            Span<byte> unescapeScratch,
+            long physicalLineNumber,
+            out AggregationError error)
+        {
+            Result<AggregationError, Unit> parseResult = _parser.TryParseLine(
+                lineSpan,
+                unescapeScratch,
+                physicalLineNumber,
+                out ReadOnlySpan<byte> stationUtf8,
+                out short temperatureTenths);
+
+            if (parseResult.TryGetError(out error))
             {
                 return false;
             }
-        }
 
-        consumed = reader.Position;
-        ReadOnlySequence<byte> remaining = utf8Chunk.Slice(consumed);
-
-        if (isCompleted)
-        {
-            if (!remaining.IsEmpty)
+            Result<AggregationError, Unit> recordResult = _accumulator.TryRecord(
+                stationUtf8,
+                temperatureTenths,
+                physicalLineNumber);
+            if (recordResult.TryGetError(out error))
             {
-                _lineNumber++;
-                if (!TryProcessSingleLine(remaining, unescapeScratch, _lineNumber, out error))
-                {
-                    return false;
-                }
-
-                consumed = utf8Chunk.End;
+                return false;
             }
 
-            _hasUnconsumedTail = false;
-            _inputCompleted = true;
+            error = default;
             return true;
         }
-
-        if (remaining.Length > _options.MaxLineBytes)
-        {
-            error = new AggregationError(
-                AggregationErrorCode.LineTooLong,
-                $"Line exceeds maximum allowed length of {_options.MaxLineBytes} bytes.",
-                _lineNumber + 1);
-            return false;
-        }
-
-        _hasUnconsumedTail = !remaining.IsEmpty;
-        return true;
-    }
-
-    private bool TryProcessSingleLine(
-        ReadOnlySequence<byte> lineSequence,
-        Span<byte> unescapeScratch,
-        long lineNumber,
-        out AggregationError error)
-    {
-        if (lineSequence.Length > _options.MaxLineBytes)
-        {
-            error = new AggregationError(
-                AggregationErrorCode.LineTooLong,
-                $"Line exceeds maximum allowed length of {_options.MaxLineBytes} bytes.",
-                lineNumber);
-            return false;
-        }
-
-        if (lineSequence.IsSingleSegment)
-        {
-            ReadOnlySpan<byte> span = lineSequence.FirstSpan;
-            if (!span.IsEmpty && span[^1] == (byte)'\r')
-            {
-                span = span[..^1];
-            }
-
-            return TryParseAndRecordLine(span, unescapeScratch, lineNumber, out error);
-        }
-
-        int lineLength = (int)lineSequence.Length;
-        if (lineLength <= StackCopyThreshold)
-        {
-            Span<byte> stackLine = stackalloc byte[lineLength];
-            lineSequence.CopyTo(stackLine);
-            ReadOnlySpan<byte> span = stackLine;
-            if (!span.IsEmpty && span[^1] == (byte)'\r')
-            {
-                span = span[..^1];
-            }
-
-            return TryParseAndRecordLine(span, unescapeScratch, lineNumber, out error);
-        }
-
-        byte[] rented = ArrayPool<byte>.Shared.Rent(lineLength);
-        try
-        {
-            Span<byte> rentedSpan = rented.AsSpan(0, lineLength);
-            lineSequence.CopyTo(rentedSpan);
-            ReadOnlySpan<byte> span = rentedSpan;
-            if (!span.IsEmpty && span[^1] == (byte)'\r')
-            {
-                span = span[..^1];
-            }
-
-            return TryParseAndRecordLine(span, unescapeScratch, lineNumber, out error);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: false);
-        }
-    }
-
-    private bool TryParseAndRecordLine(
-        ReadOnlySpan<byte> lineSpan,
-        Span<byte> unescapeScratch,
-        long lineNumber,
-        out AggregationError error)
-    {
-        Result<AggregationError, Unit> parseResult = _parser.TryParseLine(
-            lineSpan,
-            unescapeScratch,
-            lineNumber,
-            out ReadOnlySpan<byte> stationUtf8,
-            out short temperatureTenths);
-
-        if (parseResult.TryGetError(out error))
-        {
-            return false;
-        }
-
-        Result<AggregationError, Unit> recordResult = _accumulator!.TryRecord(stationUtf8, temperatureTenths, lineNumber);
-        if (recordResult.TryGetError(out error))
-        {
-            return false;
-        }
-
-        error = default;
-        return true;
     }
 
     private void FaultAndDispose(AggregationError error)

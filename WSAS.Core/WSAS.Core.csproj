@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="WSAS.Core.Tests" />
+    <InternalsVisibleTo Include="WSAS.Tests" />
   </ItemGroup>
 
   <ItemGroup>

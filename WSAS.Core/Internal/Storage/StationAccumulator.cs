@@ -1,7 +1,5 @@
 using System.Buffers;
-using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
 using WSAS.Core.Internal.Math;
@@ -39,7 +37,7 @@ internal sealed class StationAccumulator : IStationAccumulator
         _hashSeed = (ulong)Random.Shared.NextInt64();
 
         _slotCapacity = options.InitialCapacity;
-        _bucketCount = ComputeInitialBucketCount(options.InitialCapacity);
+        _bucketCount = StationHashTableAlgorithms.ComputeInitialBucketCount(options.InitialCapacity);
         // Power-of-2 bitmask turns 64-bit hashes into bucket indexes.
         _bucketMask = _bucketCount - 1;
 
@@ -95,39 +93,27 @@ internal sealed class StationAccumulator : IStationAccumulator
 
         ReadOnlySpan<byte> foldedKey = foldedBuffer[..foldedLen];
         ulong hash = _normalizer.ComputeHash(foldedKey, _hashSeed);
-        int[] buckets = _buckets!;
-        StationSlot[] slots = _slots!;
-        byte[] keyArena = _keyArena!;
+        int slotOrBucket = StationHashTableAlgorithms.FindSlotIndex(
+            _buckets.AsSpan(0, _bucketCount),
+            _slots.AsSpan(0, _count),
+            _keyArena.AsSpan(0, _keyArenaLength),
+            _bucketMask,
+            hash,
+            foldedKey);
 
-        // Open-addressing probe loop using 1-based slot indexes (0 = empty bucket).
-        int bucketIndex = (int)hash & _bucketMask;
-        while (true)
+        if (slotOrBucket >= 0)
         {
-            int slotIndexPlusOne = buckets[bucketIndex];
-            if (slotIndexPlusOne == 0)
-            {
-                return InsertNewStation(
-                    utf8StationName,
-                    foldedKey,
-                    hash,
-                    StationStats.Create(temperatureTenths),
-                    preNormalizedCamelCase: null,
-                    lineNumber);
-            }
-
-            // Collision detection: verify full hash, key length, and exact folded bytes.
-            ref StationSlot slot = ref slots[slotIndexPlusOne - 1];
-            if (slot.Hash == hash &&
-                slot.KeyLength == foldedLen &&
-                keyArena.AsSpan(slot.KeyOffset, slot.KeyLength).SequenceEqual(foldedKey))
-            {
-                slot.Stats.Record(temperatureTenths);
-                return Result<AggregationError, Unit>.Ok(Unit.Value);
-            }
-
-            // Hash collision or key mismatch: probe next bucket with wrap-around.
-            bucketIndex = (bucketIndex + 1) & _bucketMask;
+            _slots![slotOrBucket].Stats.Record(temperatureTenths);
+            return Result<AggregationError, Unit>.Ok(Unit.Value);
         }
+
+        return InsertNewStation(
+            utf8StationName,
+            foldedKey,
+            hash,
+            StationStats.Create(temperatureTenths),
+            preNormalizedCamelCase: null,
+            lineNumber);
     }
 
     public Result<AggregationError, Unit> TryMergeFrom(IStationAccumulator other)
@@ -164,48 +150,30 @@ internal sealed class StationAccumulator : IStationAccumulator
             ReadOnlySpan<byte> foldedKey = otherArena.AsSpan(otherSlot.KeyOffset, otherSlot.KeyLength);
             ulong hash = _normalizer.ComputeHash(foldedKey, _hashSeed);
 
-            int[] buckets = _buckets!;
-            StationSlot[] slots = _slots!;
-            byte[] keyArena = _keyArena!;
+            int slotOrBucket = StationHashTableAlgorithms.FindSlotIndex(
+                _buckets.AsSpan(0, _bucketCount),
+                _slots.AsSpan(0, _count),
+                _keyArena.AsSpan(0, _keyArenaLength),
+                _bucketMask,
+                hash,
+                foldedKey);
 
-            int bucketIndex = (int)hash & _bucketMask;
-            bool merged = false;
-            while (true)
+            if (slotOrBucket >= 0)
             {
-                int slotIndexPlusOne = buckets[bucketIndex];
-                if (slotIndexPlusOne == 0)
-                {
-                    break;
-                }
-
-                // Collision detection: verify full hash, key length, and exact folded bytes.
-                ref StationSlot slot = ref slots[slotIndexPlusOne - 1];
-                if (slot.Hash == hash &&
-                    slot.KeyLength == foldedKey.Length &&
-                    keyArena.AsSpan(slot.KeyOffset, slot.KeyLength).SequenceEqual(foldedKey))
-                {
-                    slot.Stats.Merge(in otherSlot.Stats);
-                    merged = true;
-                    break;
-                }
-
-                // Hash collision or key mismatch: probe next bucket with wrap-around.
-                bucketIndex = (bucketIndex + 1) & _bucketMask;
+                _slots![slotOrBucket].Stats.Merge(in otherSlot.Stats);
+                continue;
             }
 
-            if (!merged)
+            Result<AggregationError, Unit> insertResult = InsertNewStation(
+                ReadOnlySpan<byte>.Empty,
+                foldedKey,
+                hash,
+                otherSlot.Stats,
+                otherNames[i],
+                lineNumber: 0);
+            if (insertResult.TryGetError(out AggregationError err))
             {
-                Result<AggregationError, Unit> insertResult = InsertNewStation(
-                    ReadOnlySpan<byte>.Empty,
-                    foldedKey,
-                    hash,
-                    otherSlot.Stats,
-                    otherNames[i],
-                    lineNumber: 0);
-                if (insertResult.TryGetError(out AggregationError err))
-                {
-                    return Result<AggregationError, Unit>.Err(err);
-                }
+                return Result<AggregationError, Unit>.Err(err);
             }
         }
 
@@ -339,7 +307,7 @@ internal sealed class StationAccumulator : IStationAccumulator
         }
 
         // Keep load factor <= 50% so probing always finds an empty bucket fast.
-        if ((long)(_count + 1) * 2L > _bucketCount)
+        if (StationHashTableAlgorithms.ShouldGrowBuckets(_count + 1, _bucketCount))
         {
             GrowBuckets();
         }
@@ -351,15 +319,11 @@ internal sealed class StationAccumulator : IStationAccumulator
         _camelCaseNames![slotIndex] = camelCaseName;
         _count++;
 
-        // Linear probing: place the new slot in the first empty bucket.
-        int[] buckets = _buckets!;
-        int bucketIndex = (int)hash & _bucketMask;
-        while (buckets[bucketIndex] != 0)
-        {
-            bucketIndex = (bucketIndex + 1) & _bucketMask;
-        }
-
-        buckets[bucketIndex] = slotIndex + 1;
+        int bucketIndex = StationHashTableAlgorithms.FindEmptyBucketIndex(
+            _buckets.AsSpan(0, _bucketCount),
+            _bucketMask,
+            hash);
+        _buckets![bucketIndex] = slotIndex + 1;
         return Result<AggregationError, Unit>.Ok(Unit.Value);
     }
 
@@ -416,49 +380,15 @@ internal sealed class StationAccumulator : IStationAccumulator
         int newMask = newBucketCount - 1;
 
         int[] newBuckets = ArrayPool<int>.Shared.Rent(newBucketCount);
-        Array.Clear(newBuckets, 0, newBucketCount);
-
-        // Rehash existing slots into the larger bucket array using their cached 64-bit hashes.
-        StationSlot[] slots = _slots!;
-        for (int i = 0; i < _count; i++)
-        {
-            int bucketIndex = (int)slots[i].Hash & newMask;
-            while (newBuckets[bucketIndex] != 0)
-            {
-                bucketIndex = (bucketIndex + 1) & newMask;
-            }
-
-            newBuckets[bucketIndex] = i + 1;
-        }
+        StationHashTableAlgorithms.RehashBuckets(
+            _slots.AsSpan(0, _count),
+            _count,
+            newBuckets.AsSpan(0, newBucketCount),
+            newMask);
 
         ArrayPool<int>.Shared.Return(_buckets!, clearArray: false);
         _buckets = newBuckets;
         _bucketCount = newBucketCount;
         _bucketMask = newMask;
-    }
-
-    private static int ComputeInitialBucketCount(int initialCapacity)
-    {
-        // Round 2x initial capacity up to a power of 2 for <= 50% starting load.
-        ulong minBuckets = (ulong)System.Math.Max(2, initialCapacity) * 2UL;
-        ulong rounded = BitOperations.RoundUpToPowerOf2(minBuckets);
-        return (int)System.Math.Min(rounded, 1UL << 30);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct StationSlot
-    {
-        public readonly ulong Hash;
-        public readonly int KeyOffset;
-        public readonly int KeyLength;
-        public StationStats Stats;
-
-        public StationSlot(ulong hash, int keyOffset, int keyLength, StationStats stats)
-        {
-            Hash = hash;
-            KeyOffset = keyOffset;
-            KeyLength = keyLength;
-            Stats = stats;
-        }
     }
 }

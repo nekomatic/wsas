@@ -65,7 +65,7 @@ internal struct StationStats
     public readonly bool TryComputeMeanTenths(MidpointRounding roundingMode, out short meanTenths)
     {
         meanTenths = 0;
-        if (Count <= 0)
+        if (Count <= 0 || roundingMode is not (MidpointRounding.AwayFromZero or MidpointRounding.ToEven))
         {
             return false;
         }

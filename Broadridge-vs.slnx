@@ -1,8 +1,8 @@
 <Solution>
   <Project Path="WSAS.Common/WSAS.Common.csproj" />
-  <Project Path="WSAS.Core.Tests/WSAS.Core.Tests.csproj" />
   <Project Path="WSAS.Core/WSAS.Core.csproj" />
+  <Project Path="WSAS.Service.StressTests/WSAS.Service.StressTests.csproj" />
   <Project Path="WSAS.Service/WSAS.Service.csproj" />
-  <Project Path="WSAS.StressTests/WSAS.StressTests.csproj" />
   <Project Path="WSAS.TestClient/WSAS.TestClient.csproj" />
+  <Project Path="WSAS.Tests/WSAS.Tests.csproj" />
 </Solution>
