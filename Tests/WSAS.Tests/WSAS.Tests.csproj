@@ -13,8 +13,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\WSAS.Common\WSAS.Common.csproj" />
-    <ProjectReference Include="..\WSAS.Core\WSAS.Core.csproj" />
+    <ProjectReference Include="..\..\WSAS.Common\WSAS.Common.csproj" />
+    <ProjectReference Include="..\..\WSAS.Core\WSAS.Core.csproj" />
   </ItemGroup>
 
 </Project>
