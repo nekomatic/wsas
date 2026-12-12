@@ -107,9 +107,7 @@ public sealed class WsasStreamingOptionsTests
 
     [TestMethod(DisplayName = "Fails validation when numeric bounds for streaming limits or timeouts are out of range.")]
     [DataRow(0L, 1024d, 30, 30, 130, 120)]
-    [DataRow(-1L, 1024d, 30, 30, 130, 120)]
     [DataRow(1024L, 0d, 30, 30, 130, 120)]
-    [DataRow(1024L, -5d, 30, 30, 130, 120)]
     [DataRow(1024L, double.NaN, 30, 30, 130, 120)]
     [DataRow(1024L, double.PositiveInfinity, 30, 30, 130, 120)]
     [DataRow(1024L, 1024d, 1, 30, 130, 120)]

@@ -10,9 +10,8 @@ using WSAS.Common.Errors;
 using WSAS.Common.Models;
 using WSAS.Common.Primitives;
 using WSAS.Core.DependencyInjection;
-using WSAS.Core.Internal.Normalization;
-using WSAS.Core.Internal.Storage;
 using WSAS.Core.Options;
+using WSAS.Core.Services.Abstractions;
 using WSAS.Tests.Core.TestData;
 using WSAS.Tests.Core.TestDoubles;
 

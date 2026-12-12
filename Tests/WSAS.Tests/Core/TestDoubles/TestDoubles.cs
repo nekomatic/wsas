@@ -2,11 +2,11 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
-using WSAS.Core.Internal.Models;
-using WSAS.Core.Internal.Normalization;
-using WSAS.Core.Internal.Parsing;
-using WSAS.Core.Internal.Storage;
+using WSAS.Core.Algorithms;
+using WSAS.Core.Models;
 using WSAS.Core.Options;
+using WSAS.Core.Services;
+using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Tests.Core.TestDoubles;
 

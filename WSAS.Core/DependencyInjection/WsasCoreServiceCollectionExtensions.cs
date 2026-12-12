@@ -4,12 +4,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using WSAS.Common.Abstractions;
-using WSAS.Core.Internal.Normalization;
-using WSAS.Core.Internal.Options;
-using WSAS.Core.Internal.Parsing;
-using WSAS.Core.Internal.Storage;
-using WSAS.Core.Internal.Streaming;
 using WSAS.Core.Options;
+using WSAS.Core.Services;
+using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.DependencyInjection;
 

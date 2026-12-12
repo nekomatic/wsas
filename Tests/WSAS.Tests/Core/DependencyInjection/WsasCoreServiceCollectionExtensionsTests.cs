@@ -3,10 +3,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WSAS.Common.Abstractions;
 using WSAS.Core.DependencyInjection;
-using WSAS.Core.Internal.Normalization;
-using WSAS.Core.Internal.Parsing;
-using WSAS.Core.Internal.Streaming;
 using WSAS.Core.Options;
+using WSAS.Core.Services;
+using WSAS.Core.Services.Abstractions;
 using WSAS.Tests.Core.TestDoubles;
 
 namespace WSAS.Tests.Core.DependencyInjection;
