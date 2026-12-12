@@ -30,14 +30,16 @@ It implements a streaming **Weather Station Aggregation Service** (`WSAS.Service
 ```text
 build/
   runtime/
-    service.env         # Local WSAS_PORT and WSAS_API_KEY (UTF-8 without BOM)
+    service.env                    # Local WSAS_PORT (UTF-8 without BOM)
+  secrets/
+    Authentication__ApiKey         # API key token file mounted read-only at /run/secrets
   client/
-    WSASClient.exe      # Native AOT standalone executable
-    client.config.json  # Ready-to-run JSON config synced from build/runtime/service.env
+    WSASClient.exe                 # Native AOT standalone executable
+    client.config.json             # Ready-to-run JSON config synced from service.env and secrets
   output/
-    results.jsonl       # Default saved JSONL output file from client runs
+    results.jsonl                  # Default saved JSONL output file from client runs
   logs/
-    wsas-service.log    # Optional host-exported container log file
+    wsas-service.log               # Optional host-exported container log file
 ```
 
 ---
@@ -75,11 +77,12 @@ Because this is a non-production technical assessment, the implementation relies
 
 ### Authentication & Plain HTTP Transport
 - **HTTP-only transport:** All local and containerized endpoints use plain HTTP (`http://`). TLS termination is out of scope and expected at a reverse proxy, ingress controller, or load balancer in real deployments.
-- **Single shared static API key:** Authentication relies on one shared token configured via `Authentication__ApiKey`, guarding both `POST /api/weather/aggregate` and `GET /health` (no multi-tenant keys, key rotation, RBAC, or per-client rate limiting).
+- **Single shared static API key:** Authentication relies on one shared token mounted from `build/secrets/Authentication__ApiKey` into `/run/secrets/Authentication__ApiKey` (or supplied via `Authentication__ApiKey` for local non-container runs), guarding both `POST /api/weather/aggregate` and `GET /health` (no multi-tenant keys, key rotation, RBAC, or per-client rate limiting).
 
 ### Local Environment & Test Harness Scope
 - **Target environment:** Local scripts and container verification assume **Windows 10/11 (x64)** with **Docker Desktop** running **Linux containers** and `docker` / `docker compose` on the Windows PowerShell `PATH`.
-- **No baked secrets:** `docker/Dockerfile` and `src/WSAS.Service/appsettings.json` contain no API key; the token must be provided at startup via `Authentication__ApiKey`.
+- **Docker container name uniqueness (`wsas-service`):** Assumes no other container named `wsas-service` is already present in Docker Desktop for Windows. `Start-ServiceContainer.ps1` refuses to start if a running `wsas-service` container is already detected, and Docker rejects creating the service container if an unrelated container holds the name `wsas-service`.
+- **No baked secrets:** `docker/Dockerfile` and `src/WSAS.Service/appsettings.json` contain no API key; the container reads the token from the read-only mounted `build/secrets/` directory (`/run/secrets/Authentication__ApiKey`, avoiding single-file bind-mount issues on Windows Docker Desktop) or an `Authentication__ApiKey` environment override.
 - **Synthetic client & ephemeral tests:** `WSASClient` is a synthetic measurement stream generator backed by the embedded 636-station dataset (`src/Resources/stations.txt`) rather than an arbitrary file uploader. `WSAS.Client.Tests` uses an in-memory filesystem abstraction so test runs leave no residual files on disk.
 
 ---
@@ -107,7 +110,7 @@ Finds an available TCP port (`8080..8999`), saves `WSAS_PORT` into `build/runtim
 ```
 
 ### Step 2: Generate an API Key Token
-Generates a random 43-character URL-safe ASCII token (`[A-Za-z0-9_-]`), saves `WSAS_API_KEY` into `build/runtime/service.env`, and prints it:
+Generates a random 43-character URL-safe ASCII token (`[A-Za-z0-9_-]`), saves it into `build/secrets/Authentication__ApiKey`, and prints it:
 
 ```powershell
 .\New-ApiKey.ps1
@@ -123,7 +126,7 @@ Builds `wsas-service:local` via `docker/docker-compose.yml` using BuildKit cachi
 ```
 
 ### Step 4: Start the Service Container
-Starts `wsas-service` in detached mode mapped to `WSAS_PORT` with `Authentication__ApiKey` from `build/runtime/service.env`, and waits until authenticated `GET /health` returns HTTP `200`:
+Starts `wsas-service` in detached mode mapped to `WSAS_PORT` from `build/runtime/service.env`, mounts `build/secrets/` read-only into `/run/secrets`, and waits until authenticated `GET /health` returns HTTP `200` (refusing to start if `wsas-service` is already running):
 
 ```powershell
 .\Start-ServiceContainer.ps1
@@ -144,7 +147,7 @@ Publishes `src/WSAS.Client` as a standalone Native AOT executable to `build/clie
 ### Step 6: Run the Test Client
 
 ```powershell
-# Via PowerShell script (reads build/runtime/service.env; writes to stdout + build/output/results.jsonl):
+# Via PowerShell script (reads port from build/runtime/service.env and token from build/secrets/Authentication__ApiKey; writes to stdout + build/output/results.jsonl):
 .\Run-Client.ps1 -Measurements 100k
 .\Run-Client.ps1 -Measurements 10m -Seed 42
 .\Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Measurements 1m
@@ -201,8 +204,11 @@ curl.exe -i http://localhost:5080/health
 ```powershell
 docker build -f docker/Dockerfile -t wsas-service:local .
 
+New-Item -ItemType Directory -Path build\secrets -Force | Out-Null
+[System.IO.File]::WriteAllText((Resolve-Path build\secrets).Path + "\Authentication__ApiKey", "replace-with-32-plus-char-ascii-api-key-01234567", (New-Object System.Text.UTF8Encoding($false)))
+
 docker run --rm -d --name wsas-service -p 8080:8080 `
-  -e Authentication__ApiKey="replace-with-32-plus-char-ascii-api-key-01234567" `
+  -v "$((Resolve-Path build\secrets).Path):/run/secrets:ro" `
   -e Logging__LogLevel__Default=Information `
   -e Logging__Console__FormatterName=json `
   wsas-service:local
@@ -216,8 +222,10 @@ docker logs -f wsas-service
 ```powershell
 docker compose -f docker/docker-compose.yml build wsas-service
 
+New-Item -ItemType Directory -Path build\secrets -Force | Out-Null
+[System.IO.File]::WriteAllText((Resolve-Path build\secrets).Path + "\Authentication__ApiKey", "replace-with-32-plus-char-ascii-api-key-01234567", (New-Object System.Text.UTF8Encoding($false)))
+
 $env:WSAS_PORT = "8080"
-$env:WSAS_API_KEY = "replace-with-32-plus-char-ascii-api-key-01234567"
 $env:WSAS_LOG_LEVEL = "Information"
 $env:WSAS_LOG_FORMAT = "json"
 docker compose -f docker/docker-compose.yml up -d --no-build --force-recreate wsas-service
@@ -284,7 +292,7 @@ docker ps -a --filter name=wsas-service
 
 ## 7. API Key & Service Configuration
 
-- **Authentication settings (`Authentication`):** `ApiKey` (`Authentication__ApiKey`), `HeaderName` (default `"X-Api-Key"`), `MaxHeaderBytes` (default `256`).
+- **Authentication settings (`Authentication`):** `ApiKey` (loaded from mounted `/run/secrets/Authentication__ApiKey` via `AddKeyPerFile`, or `Authentication__ApiKey` environment variable), `HeaderName` (default `"X-Api-Key"`), `MaxHeaderBytes` (default `256`).
 - **Fail-closed startup validation:** `WSAS.Service` refuses to start if `Authentication:ApiKey` is missing, empty, contains whitespace/control/non-ASCII characters, or exceeds `MaxHeaderBytes`. Keys shorter than `32` characters log a startup warning.
 - **Constant-time check:** `ApiKeyAuthenticationMiddleware` hashes both the configured key and incoming header value with SHA-256 and compares them via `CryptographicOperations.FixedTimeEquals` before reading the request body. Unauthorized requests return `401 Unauthorized` with `WWW-Authenticate: ApiKey`, `Connection: close`, and RFC 9457 `application/problem+json`.
 - **Core & streaming bounds (`Wsas:Core` / `Wsas:Streaming`):** Defaults in `src/WSAS.Service/appsettings.json` configure `InitialCapacity = 1024`, `MaxUniqueStations = 100000`, `MaxLineBytes = 1024`, `RoundingMode = "AwayFromZero"`, `FlushBatchSize = 256`, `MaxRequestBodyBytes = 200000000000` (`200 GB`), `MinRequestBodyBytesPerSecond = 1024`, `MinRequestBodyGracePeriodSeconds = 30`, `RequestHeadersTimeoutSeconds = 30`, `KeepAliveTimeoutSeconds = 130`, and `ShutdownTimeoutSeconds = 120`.

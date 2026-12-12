@@ -11,9 +11,10 @@ services:
       - "${WSAS_PORT:-8080}:8080"
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
-      Authentication__ApiKey: "${WSAS_API_KEY:-}"
       Logging__LogLevel__Default: "${WSAS_LOG_LEVEL:-Information}"
       Logging__Console__FormatterName: "${WSAS_LOG_FORMAT:-json}"
+    volumes:
+      - "${WSAS_SECRETS_DIR:-../build/secrets}:/run/secrets:ro"
     logging:
       driver: "json-file"
       options:

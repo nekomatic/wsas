@@ -19,6 +19,9 @@ public abstract class Program
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 
+        // Load directory-mounted container secrets (e.g., /run/secrets/Authentication__ApiKey) when present.
+        builder.Configuration.AddKeyPerFile(directoryPath: "/run/secrets", optional: true, reloadOnChange: false);
+
         // CreateSlimBuilder registers only SimpleConsole by default; register both built-in
         // formatters (json/simple) and bind Logging:Console dynamically so containers can switch
         // formats at runtime via configuration/env vars without rebuilding or reflection.

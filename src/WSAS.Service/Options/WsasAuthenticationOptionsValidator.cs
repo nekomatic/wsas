@@ -24,7 +24,7 @@ internal sealed class WsasAuthenticationOptionsValidator(ILogger<WsasAuthenticat
         {
             return ValidateOptionsResult.Fail(
                 "Authentication:ApiKey is required and was not configured. " +
-                "Provide it via configuration or environment variable (e.g. -e Authentication__ApiKey=\"<token>\").");
+                "Provide it via mounted secret (/run/secrets/Authentication__ApiKey), environment variable (Authentication__ApiKey), or configuration.");
         }
 
         foreach (char ch in options.ApiKey)

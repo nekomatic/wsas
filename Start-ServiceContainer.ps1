@@ -13,7 +13,9 @@ param(
     [ValidateSet('json', 'simple')]
     [string]$LogFormat = 'json',
 
-    [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env')
+    [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env'),
+
+    [string]$SecretsDir = (Join-Path $PSScriptRoot 'build\secrets')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,10 +71,11 @@ $effectivePort = if ($PSBoundParameters.ContainsKey('Port')) {
     throw 'Port is not configured. Run .\Find-FreePort.ps1 first or pass -Port.'
 }
 
+$secretFile = Join-Path $SecretsDir 'Authentication__ApiKey'
 $effectiveKey = if ($PSBoundParameters.ContainsKey('ApiKey')) {
     $ApiKey
-} elseif ($envValues.ContainsKey('WSAS_API_KEY')) {
-    $envValues['WSAS_API_KEY']
+} elseif (Test-Path -LiteralPath $secretFile) {
+    ([System.IO.File]::ReadAllText($secretFile)).Trim()
 } else {
     ''
 }
@@ -84,13 +87,30 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Docker daemon is not reachable. Ensure Docker Desktop for Windows is running (Linux containers mode).'
 }
 
+$runningContainerId = (docker ps -q --filter 'name=^/wsas-service$' --filter 'status=running' | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to query running Docker containers (exit code $LASTEXITCODE)."
+}
+if (-not [string]::IsNullOrWhiteSpace($runningContainerId)) {
+    throw "Service container 'wsas-service' is already running; cannot start another instance. Run .\Stop-ServiceContainer.ps1 first if you want to restart it."
+}
+
+if (-not (Test-Path -LiteralPath $SecretsDir)) {
+    New-Item -ItemType Directory -Path $SecretsDir -Force | Out-Null
+}
+if ($PSBoundParameters.ContainsKey('ApiKey')) {
+    [System.IO.File]::WriteAllText($secretFile, $effectiveKey, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+$resolvedSecretsDir = (Resolve-Path -LiteralPath $SecretsDir).Path
+
 $prevPort = $env:WSAS_PORT
-$prevKey = $env:WSAS_API_KEY
+$prevSecretsDir = $env:WSAS_SECRETS_DIR
 $prevLogLevel = $env:WSAS_LOG_LEVEL
 $prevLogFormat = $env:WSAS_LOG_FORMAT
 try {
     $env:WSAS_PORT = $effectivePort.ToString()
-    $env:WSAS_API_KEY = $effectiveKey
+    $env:WSAS_SECRETS_DIR = $resolvedSecretsDir
     $env:WSAS_LOG_LEVEL = $LogLevel
     $env:WSAS_LOG_FORMAT = $LogFormat
 
@@ -117,7 +137,7 @@ try {
 }
 finally {
     $env:WSAS_PORT = $prevPort
-    $env:WSAS_API_KEY = $prevKey
+    $env:WSAS_SECRETS_DIR = $prevSecretsDir
     $env:WSAS_LOG_LEVEL = $prevLogLevel
     $env:WSAS_LOG_FORMAT = $prevLogFormat
 }

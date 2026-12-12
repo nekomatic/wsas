@@ -7,7 +7,9 @@ param(
 
     [string]$Runtime = '',
 
-    [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env')
+    [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env'),
+
+    [string]$SecretsDir = (Join-Path $PSScriptRoot 'build\secrets')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,7 +66,8 @@ if (-not (Test-Path -LiteralPath $exePath)) {
 
 $envValues = Read-EnvFile -Path $EnvFile
 $port = if ($envValues.ContainsKey('WSAS_PORT') -and -not [string]::IsNullOrWhiteSpace($envValues['WSAS_PORT'])) { $envValues['WSAS_PORT'] } else { '8080' }
-$apiKey = if ($envValues.ContainsKey('WSAS_API_KEY')) { $envValues['WSAS_API_KEY'] } else { '' }
+$secretFile = Join-Path $SecretsDir 'Authentication__ApiKey'
+$apiKey = if (Test-Path -LiteralPath $secretFile) { ([System.IO.File]::ReadAllText($secretFile)).Trim() } else { '' }
 $defaultResultsFile = './build/output/results.jsonl'
 
 $configObj = [ordered]@{

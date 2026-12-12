@@ -3,37 +3,15 @@ param(
     [ValidateRange(24, 192)]
     [int]$ByteLength = 32,
 
-    [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env')
+    [string]$SecretsDir = (Join-Path $PSScriptRoot 'build\secrets'),
+
+    [string]$SecretFileName = 'Authentication__ApiKey'
 )
 
 $ErrorActionPreference = 'Stop'
 
-function Set-EnvFileValue([string]$Path, [string]$Key, [string]$Value) {
-    $parent = Split-Path -Parent $Path
-    if (-not [string]::IsNullOrEmpty($parent) -and -not (Test-Path -LiteralPath $parent)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }
-
-    $entries = New-Object 'System.Collections.Generic.List[string]'
-    $updated = $false
-    if (Test-Path -LiteralPath $Path) {
-        foreach ($line in [System.IO.File]::ReadAllLines($Path)) {
-            if ($line -match "^$([regex]::Escape($Key))=") {
-                $entries.Add("$Key=$Value")
-                $updated = $true
-            }
-            elseif (-not [string]::IsNullOrWhiteSpace($line)) {
-                $entries.Add($line)
-            }
-        }
-    }
-
-    if (-not $updated) {
-        $entries.Add("$Key=$Value")
-    }
-
-    $content = ($entries -join "`n") + "`n"
-    [System.IO.File]::WriteAllText($Path, $content, (New-Object System.Text.UTF8Encoding($false)))
+if (-not (Test-Path -LiteralPath $SecretsDir)) {
+    New-Item -ItemType Directory -Path $SecretsDir -Force | Out-Null
 }
 
 $bytes = New-Object byte[] $ByteLength
@@ -47,5 +25,6 @@ finally {
 
 $token = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 
-Set-EnvFileValue -Path $EnvFile -Key 'WSAS_API_KEY' -Value $token
+$secretPath = Join-Path $SecretsDir $SecretFileName
+[System.IO.File]::WriteAllText($secretPath, $token, (New-Object System.Text.UTF8Encoding($false)))
 Write-Output $token

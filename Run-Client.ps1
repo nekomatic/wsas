@@ -19,7 +19,9 @@ param(
 
     [switch]$NoOutputFile,
 
-    [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env')
+    [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env'),
+
+    [string]$SecretsDir = (Join-Path $PSScriptRoot 'build\secrets')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,11 +81,16 @@ else {
         throw 'Port is not configured. Run .\Find-FreePort.ps1 first or pass -Port.'
     }
 
+    $secretFile = Join-Path $SecretsDir 'Authentication__ApiKey'
     $effectiveKey = if ($PSBoundParameters.ContainsKey('ApiKey')) {
         $ApiKey
-    } elseif ($envValues.ContainsKey('WSAS_API_KEY') -and -not [string]::IsNullOrWhiteSpace($envValues['WSAS_API_KEY'])) {
-        $envValues['WSAS_API_KEY']
+    } elseif (Test-Path -LiteralPath $secretFile) {
+        ([System.IO.File]::ReadAllText($secretFile)).Trim()
     } else {
+        ''
+    }
+
+    if ([string]::IsNullOrWhiteSpace($effectiveKey)) {
         throw 'API key is required. Run .\New-ApiKey.ps1 first or pass -ApiKey.'
     }
 
