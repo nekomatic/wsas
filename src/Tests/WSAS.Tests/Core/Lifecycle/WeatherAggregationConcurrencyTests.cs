@@ -1,12 +1,10 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
 using WSAS.Common.Models;
-using WSAS.Core.DependencyInjection;
+using WSAS.Core;
 using WSAS.Tests.Core.TestData;
 using WSAS.Tests.Core.TestDoubles;
 
@@ -15,19 +13,15 @@ namespace WSAS.Tests.Core.Lifecycle;
 [TestClass]
 public sealed class WeatherAggregationConcurrencyTests
 {
-    [TestMethod(DisplayName = "Processes 16 concurrent multi-chunk sessions on shared singleton DI services with zero cross-contamination.")]
+    [TestMethod(DisplayName = "Processes 16 concurrent multi-chunk sessions on a shared isolated factory with zero cross-contamination.")]
     public async Task ParallelSessions_SharedFactory_ProduceIsolatedExactResults()
     {
-        var services = new ServiceCollection();
-        services.AddWsasCore(o =>
+        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
         {
-            o.InitialCapacity = 8;
-            o.MaxUniqueStations = 1_000;
-            o.FlushBatchSize = 4;
+            InitialCapacity = 8,
+            MaxUniqueStations = 1_000,
+            FlushBatchSize = 4
         });
-
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
 
         Task[] tasks = Enumerable.Range(0, 16)
             .Select(async workerId =>
@@ -75,15 +69,11 @@ public sealed class WeatherAggregationConcurrencyTests
     [TestMethod(DisplayName = "Isolates mid-stream faults and cancellations so sibling concurrent sessions succeed without stalling or corruption.")]
     public async Task ParallelSessions_HalfFaultAndCancel_HealthySiblingsSucceed()
     {
-        var services = new ServiceCollection();
-        services.AddWsasCore(o =>
+        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
         {
-            o.InitialCapacity = 2;
-            o.MaxUniqueStations = 3;
+            InitialCapacity = 2,
+            MaxUniqueStations = 3
         });
-
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
 
         Task[] tasks = Enumerable.Range(0, 16)
             .Select(async i =>
@@ -127,15 +117,11 @@ public sealed class WeatherAggregationConcurrencyTests
     [TestMethod(DisplayName = "Prevents stale key or stat leakage when reusing ArrayPool buffers across high-to-low cardinality sessions.")]
     public async Task ArrayPoolHygiene_HighToLowReuseCycles_ZeroStaleLeakage()
     {
-        var services = new ServiceCollection();
-        services.AddWsasCore(o =>
+        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
         {
-            o.InitialCapacity = 4;
-            o.MaxUniqueStations = 1_000;
+            InitialCapacity = 4,
+            MaxUniqueStations = 1_000
         });
-
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
 
         var bigSb = new StringBuilder();
         for (int s = 0; s < 550; s++)
@@ -189,12 +175,7 @@ public sealed class WeatherAggregationConcurrencyTests
     public async Task ConcurrentCorrelationIdAndLoggingIsolation_TagsEveryEventCorrectly()
     {
         var loggerFactory = new RecordingLoggerFactory();
-        var services = new ServiceCollection();
-        services.AddSingleton<ILoggerFactory>(loggerFactory);
-        services.AddWsasCore();
-
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        IWeatherAggregatorFactory factory = provider.GetRequiredService<IWeatherAggregatorFactory>();
+        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
 
         string[] observedAutoIds = new string[16];
         Task[] tasks = Enumerable.Range(0, 16)
@@ -226,32 +207,24 @@ public sealed class WeatherAggregationConcurrencyTests
         }
     }
 
-    [TestMethod(DisplayName = "Isolates contrasting WsasCoreOptions across independent DI containers concurrently without shared mutable state.")]
-    public async Task IndependentContainers_ContrastingOptions_RemainCompletelyIsolated()
+    [TestMethod(DisplayName = "Isolates contrasting configurations across independent factories concurrently without shared mutable state.")]
+    public async Task IndependentFactories_ContrastingConfigurations_RemainCompletelyIsolated()
     {
-        var servicesAway = new ServiceCollection();
-        servicesAway.AddWsasCore(o =>
+        IWeatherAggregatorFactory fAway = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
         {
-            o.InitialCapacity = 2;
-            o.RoundingMode = MidpointRounding.AwayFromZero;
-            o.MaxUniqueStations = 2;
-            o.MaxLineBytes = 256;
+            InitialCapacity = 2,
+            RoundingMode = MidpointRounding.AwayFromZero,
+            MaxUniqueStations = 2,
+            MaxLineBytes = 256
         });
 
-        var servicesEven = new ServiceCollection();
-        servicesEven.AddWsasCore(o =>
+        IWeatherAggregatorFactory fEven = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
         {
-            o.InitialCapacity = 2;
-            o.RoundingMode = MidpointRounding.ToEven;
-            o.MaxUniqueStations = 10;
-            o.MaxLineBytes = 128;
+            InitialCapacity = 2,
+            RoundingMode = MidpointRounding.ToEven,
+            MaxUniqueStations = 10,
+            MaxLineBytes = 128
         });
-
-        await using ServiceProvider pAway = servicesAway.BuildServiceProvider();
-        await using ServiceProvider pEven = servicesEven.BuildServiceProvider();
-
-        IWeatherAggregatorFactory fAway = pAway.GetRequiredService<IWeatherAggregatorFactory>();
-        IWeatherAggregatorFactory fEven = pEven.GetRequiredService<IWeatherAggregatorFactory>();
 
         string midpointPayload = JsonlPayloadBuilder.Measurements(
         [

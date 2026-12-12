@@ -3,8 +3,8 @@ using System.Runtime.CompilerServices;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
 using WSAS.Core.Algorithms;
+using WSAS.Core.Configuration;
 using WSAS.Core.Models;
-using WSAS.Core.Options;
 using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.Services;
@@ -14,7 +14,7 @@ internal sealed class StationAccumulator : IStationAccumulator
     private const int DefaultAverageKeyBytes = 24;
 
     private readonly IStationNameNormalizer _normalizer;
-    private readonly WsasCoreOptions _options;
+    private readonly WsasCoreConfigurationSnapshot _options;
     private readonly ulong _hashSeed;
 
     private int[]? _buckets;
@@ -29,7 +29,7 @@ internal sealed class StationAccumulator : IStationAccumulator
     private int _keyArenaLength;
     private bool _disposed;
 
-    internal StationAccumulator(IStationNameNormalizer normalizer, WsasCoreOptions options)
+    internal StationAccumulator(IStationNameNormalizer normalizer, WsasCoreConfigurationSnapshot options)
     {
         _normalizer = normalizer;
         _options = options;

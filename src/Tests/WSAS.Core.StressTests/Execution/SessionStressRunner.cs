@@ -3,12 +3,11 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
-using Microsoft.Extensions.DependencyInjection;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
 using WSAS.Common.Models;
 using WSAS.Common.Primitives;
-using WSAS.Core.DependencyInjection;
+using WSAS.Core.Configuration;
 using WSAS.Core.StressTests.Cli;
 using WSAS.Core.StressTests.Data;
 
@@ -42,17 +41,9 @@ internal sealed class SessionStressRunner
             return 1;
         }
 
-        ServiceCollection services = new();
-        services.AddWsasCore(coreOptions =>
-        {
-            if (options.RawStations > coreOptions.MaxUniqueStations)
-            {
-                coreOptions.MaxUniqueStations = options.RawStations;
-            }
-        });
-
-        await using ServiceProvider serviceProvider = services.BuildServiceProvider();
-        IWeatherAggregatorFactory aggregatorFactory = serviceProvider.GetRequiredService<IWeatherAggregatorFactory>();
+        var coreConfiguration = new StressCoreConfiguration(
+            MaxUniqueStations: Math.Max(IWsasCoreConfiguration.DefaultMaxUniqueStations, options.RawStations));
+        IWeatherAggregatorFactory aggregatorFactory = WsasCoreFactory.CreateAggregatorFactory(coreConfiguration);
 
         int failed = 0;
         ParallelOptions parallelOptions = new()
@@ -88,6 +79,13 @@ internal sealed class SessionStressRunner
 
         return failed == 0 ? 0 : 1;
     }
+
+    private sealed record StressCoreConfiguration(
+        int MaxUniqueStations,
+        int InitialCapacity = IWsasCoreConfiguration.DefaultInitialCapacity,
+        int MaxLineBytes = IWsasCoreConfiguration.DefaultMaxLineBytes,
+        MidpointRounding RoundingMode = IWsasCoreConfiguration.DefaultRoundingMode,
+        int FlushBatchSize = IWsasCoreConfiguration.DefaultFlushBatchSize) : IWsasCoreConfiguration;
 
     private async Task<bool> RunSingleSessionAsync(
         IWeatherAggregatorFactory aggregatorFactory,

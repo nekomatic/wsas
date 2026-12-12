@@ -6,8 +6,8 @@ using WSAS.Common.Errors;
 using WSAS.Common.Models;
 using WSAS.Common.Primitives;
 using WSAS.Core.Algorithms;
+using WSAS.Core.Configuration;
 using WSAS.Core.Models;
-using WSAS.Core.Options;
 using WSAS.Core.Services.Abstractions;
 using WsasCoreLogMessages = WSAS.Core.Logging.WsasCoreLogMessages;
 
@@ -25,7 +25,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
     private readonly IJsonlRecordParser _parser;
     private readonly IJsonlResultWriter _writer;
-    private readonly WsasCoreOptions _options;
+    private readonly WsasCoreConfigurationSnapshot _options;
     private readonly ILogger _logger;
 
     private IStationAccumulator? _accumulator;
@@ -41,7 +41,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         IJsonlRecordParser parser,
         IStationAccumulator accumulator,
         IJsonlResultWriter writer,
-        WsasCoreOptions options,
+        WsasCoreConfigurationSnapshot options,
         ILogger logger)
     {
         CorrelationId = correlationId;

@@ -1,25 +1,21 @@
-using Microsoft.Extensions.Options;
 using WSAS.Common.Errors;
+using WSAS.Core.Configuration;
 using WSAS.Core.Models;
-using WSAS.Core.Options;
 using WSAS.Core.Services;
 using WSAS.Core.Services.Abstractions;
-using MSOptions = Microsoft.Extensions.Options.Options;
 
 namespace WSAS.Tests.Core.Services;
 
 [TestClass]
 public sealed class StationAccumulatorFactoryTests
 {
-    [TestMethod(DisplayName = "Returns isolated IStationAccumulator instances honoring configured WsasCoreOptions.")]
+    [TestMethod(DisplayName = "Returns isolated IStationAccumulator instances honoring configured WsasCoreConfigurationSnapshot.")]
     public void Create_ReturnsIsolatedConfiguredInstances()
     {
-        IOptions<WsasCoreOptions> options = MSOptions.Create(new WsasCoreOptions
-        {
-            InitialCapacity = 2,
-            MaxUniqueStations = 2,
-            RoundingMode = MidpointRounding.ToEven
-        });
+        var options = new WsasCoreConfigurationSnapshot(
+            initialCapacity: 2,
+            maxUniqueStations: 2,
+            roundingMode: MidpointRounding.ToEven);
 
         var factory = new StationAccumulatorFactory(new StationNameNormalizer(), options);
         using IStationAccumulator first = factory.Create();

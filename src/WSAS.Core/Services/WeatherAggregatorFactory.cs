@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using WSAS.Common.Abstractions;
-using WSAS.Core.Options;
+using WSAS.Core.Configuration;
 using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.Services;
@@ -11,7 +10,7 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
     private readonly IJsonlRecordParser _parser;
     private readonly IStationAccumulatorFactory _accumulatorFactory;
     private readonly IJsonlResultWriter _writer;
-    private readonly WsasCoreOptions _options;
+    private readonly WsasCoreConfigurationSnapshot _options;
     private readonly ILogger<WeatherAggregatorSession> _sessionLogger;
     private long _sessionSequence;
 
@@ -19,13 +18,13 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
         IJsonlRecordParser parser,
         IStationAccumulatorFactory accumulatorFactory,
         IJsonlResultWriter writer,
-        IOptions<WsasCoreOptions> options,
+        WsasCoreConfigurationSnapshot options,
         ILoggerFactory loggerFactory)
     {
         _parser = parser;
         _accumulatorFactory = accumulatorFactory;
         _writer = writer;
-        _options = options.Value;
+        _options = options;
         // ReSharper disable once ContextualLoggerProblem
         _sessionLogger = loggerFactory.CreateLogger<WeatherAggregatorSession>();
     }

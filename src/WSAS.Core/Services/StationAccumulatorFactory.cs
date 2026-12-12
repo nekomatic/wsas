@@ -1,5 +1,4 @@
-using Microsoft.Extensions.Options;
-using WSAS.Core.Options;
+using WSAS.Core.Configuration;
 using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.Services;
@@ -7,14 +6,14 @@ namespace WSAS.Core.Services;
 internal sealed class StationAccumulatorFactory : IStationAccumulatorFactory
 {
     private readonly IStationNameNormalizer _normalizer;
-    private readonly WsasCoreOptions _options;
+    private readonly WsasCoreConfigurationSnapshot _options;
 
     internal StationAccumulatorFactory(
         IStationNameNormalizer normalizer,
-        IOptions<WsasCoreOptions> options)
+        WsasCoreConfigurationSnapshot options)
     {
         _normalizer = normalizer;
-        _options = options.Value;
+        _options = options;
     }
 
     public IStationAccumulator Create() => new StationAccumulator(_normalizer, _options);

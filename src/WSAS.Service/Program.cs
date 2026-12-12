@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
-using WSAS.Core.DependencyInjection;
-using WSAS.Core.Options;
+using WSAS.Common.Abstractions;
+using WSAS.Core;
 using WSAS.Service.Auth;
 using WSAS.Service.Endpoints;
 using WSAS.Service.Logging;
@@ -73,10 +73,14 @@ public abstract class Program
         builder.Services.AddSingleton<IValidateOptions<WsasAuthenticationOptions>, WsasAuthenticationOptionsValidator>();
         builder.Services.AddSingleton<ApiKeyValidator>();
 
-        builder.Services.AddWsasCore();
         builder.Services.AddOptions<WsasCoreOptions>()
             .BindConfiguration(WsasCoreOptions.SectionName)
             .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<WsasCoreOptions>, WsasCoreOptionsValidator>();
+        builder.Services.AddSingleton<IWeatherAggregatorFactory>(static sp =>
+            WsasCoreFactory.CreateAggregatorFactory(
+                sp.GetRequiredService<IOptions<WsasCoreOptions>>().Value,
+                sp.GetRequiredService<ILoggerFactory>()));
 
         // Enable standardized RFC 9457 JSON error responses (ProblemDetails) and OpenAPI schema generation.
         builder.Services.AddProblemDetails();

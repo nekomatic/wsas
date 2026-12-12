@@ -1,0 +1,27 @@
+using WSAS.Core.Configuration;
+
+namespace WSAS.Service.Options;
+
+/// <summary>
+/// Host-owned configurable options bound from the "Wsas:Core" section and passed as a read-only
+/// <see cref="IWsasCoreConfiguration"/> DTO into <see cref="WSAS.Core.WsasCoreFactory"/>.
+/// </summary>
+internal sealed class WsasCoreOptions : IWsasCoreConfiguration
+{
+    public const string SectionName = "Wsas:Core";
+
+    [ConfigurationKeyName("InitialCapacity")]
+    public int InitialCapacity { get; set; } = IWsasCoreConfiguration.DefaultInitialCapacity;
+
+    [ConfigurationKeyName("MaxUniqueStations")]
+    public int MaxUniqueStations { get; set; } = IWsasCoreConfiguration.DefaultMaxUniqueStations;
+
+    [ConfigurationKeyName("MaxLineBytes")]
+    public int MaxLineBytes { get; set; } = IWsasCoreConfiguration.DefaultMaxLineBytes;
+
+    [ConfigurationKeyName("RoundingMode")]
+    public MidpointRounding RoundingMode { get; set; } = IWsasCoreConfiguration.DefaultRoundingMode;
+
+    [ConfigurationKeyName("FlushBatchSize")]
+    public int FlushBatchSize { get; set; } = IWsasCoreConfiguration.DefaultFlushBatchSize;
+}

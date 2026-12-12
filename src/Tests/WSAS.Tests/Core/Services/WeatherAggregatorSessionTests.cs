@@ -4,12 +4,11 @@ using System.Text;
 using WSAS.Common.Errors;
 using WSAS.Common.Models;
 using WSAS.Common.Primitives;
-using WSAS.Core.Options;
+using WSAS.Core.Configuration;
 using WSAS.Core.Services;
 using WSAS.Core.Services.Abstractions;
 using WSAS.Tests.Core.TestData;
 using WSAS.Tests.Core.TestDoubles;
-using MSOptions = Microsoft.Extensions.Options.Options;
 
 namespace WSAS.Tests.Core.Services;
 
@@ -18,13 +17,12 @@ public sealed class WeatherAggregatorSessionTests
 {
     private static (WeatherAggregatorSession Session, TrackingStationAccumulator Accumulator, RecordingLoggerFactory LoggerFactory)
         CreateSession(
-            WsasCoreOptions? options = null,
+            WsasCoreConfigurationSnapshot? options = null,
             IJsonlRecordParser? parserOverride = null,
             IStationAccumulator? accumulatorOverride = null,
             string correlationId = "req-test")
     {
-        WsasCoreOptions effectiveOptions = options ?? new WsasCoreOptions();
-        var wrappedOptions = MSOptions.Create(effectiveOptions);
+        WsasCoreConfigurationSnapshot effectiveOptions = options ?? WsasCoreConfigurationSnapshot.Default;
         var loggerFactory = new RecordingLoggerFactory();
         IStationAccumulator innerAccumulator = accumulatorOverride ?? new StationAccumulator(new StationNameNormalizer(), effectiveOptions);
         var tracked = new TrackingStationAccumulator(innerAccumulator);
@@ -32,7 +30,7 @@ public sealed class WeatherAggregatorSessionTests
             correlationId,
             parserOverride ?? new JsonlRecordParser(),
             tracked,
-            new JsonlResultWriter(wrappedOptions),
+            new JsonlResultWriter(effectiveOptions),
             effectiveOptions,
             loggerFactory.CreateLogger(typeof(WeatherAggregatorSession).FullName!));
 
@@ -71,7 +69,7 @@ public sealed class WeatherAggregatorSessionTests
     [TestMethod(DisplayName = "Processes flexible EOLs, mid-token and UTF-8 cross-buffer splits, and >1024-byte multi-segment lines accurately.")]
     public async Task FlexibleEolsAndCrossBufferValidSplits_ProduceExactAggregates()
     {
-        (WeatherAggregatorSession session, _, _) = CreateSession(new WsasCoreOptions { MaxLineBytes = 2_048 });
+        (WeatherAggregatorSession session, _, _) = CreateSession(new WsasCoreConfigurationSnapshot(maxLineBytes: 2_048));
 
         byte[] full = Encoding.UTF8.GetBytes(
             "\n\r\n" +
@@ -199,7 +197,7 @@ public sealed class WeatherAggregatorSessionTests
         await s3.DisposeAsync();
 
         // 4. Cross-buffer LineTooLong while !isCompleted.
-        (WeatherAggregatorSession s4, _, _) = CreateSession(new WsasCoreOptions { MaxLineBytes = 128 });
+        (WeatherAggregatorSession s4, _, _) = CreateSession(new WsasCoreConfigurationSnapshot(maxLineBytes: 128));
         ReadOnlySequence<byte> tooLongSeq = StationFixtures.CreateMultiSegmentSequence(
             new byte[80],
             new byte[80]);

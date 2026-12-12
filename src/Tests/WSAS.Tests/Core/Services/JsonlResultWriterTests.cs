@@ -2,10 +2,9 @@ using System.IO.Pipelines;
 using System.Text;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
+using WSAS.Core.Configuration;
 using WSAS.Core.Models;
-using WSAS.Core.Options;
 using WSAS.Core.Services;
-using MSOptions = Microsoft.Extensions.Options.Options;
 
 namespace WSAS.Tests.Core.Services;
 
@@ -15,7 +14,7 @@ public sealed class JsonlResultWriterTests
     [TestMethod(DisplayName = "Emits compact sorted JSONL lines preserving mandatory single decimal digits and literal UTF-8 characters.")]
     public async Task WriteAsync_ValidAggregates_EmitsExactCompactUtf8Jsonl()
     {
-        var writer = new JsonlResultWriter(MSOptions.Create(new WsasCoreOptions { FlushBatchSize = 4 }));
+        var writer = new JsonlResultWriter(new WsasCoreConfigurationSnapshot(flushBatchSize: 4));
         StationAggregateEntry[] entries =
         [
             new("A\"B\\C", -999, 0, 120),
@@ -48,7 +47,7 @@ public sealed class JsonlResultWriterTests
     [TestMethod(DisplayName = "Flushes cleanly with zero bytes when aggregates span is empty.")]
     public async Task WriteAsync_EmptyAggregates_WritesZeroBytes()
     {
-        var writer = new JsonlResultWriter(MSOptions.Create(new WsasCoreOptions()));
+        var writer = new JsonlResultWriter(WsasCoreConfigurationSnapshot.Default);
         var pipe = new Pipe();
 
         Result<AggregationError, Unit> result = await writer.WriteAsync(ReadOnlyMemory<StationAggregateEntry>.Empty, pipe.Writer);
@@ -64,7 +63,7 @@ public sealed class JsonlResultWriterTests
     [TestMethod(DisplayName = "Flushes incrementally according to FlushBatchSize without deadlocking under pipe backpressure.")]
     public async Task WriteAsync_SmallFlushBatchAndBackpressurePipe_StreamsIncrementally()
     {
-        var writer = new JsonlResultWriter(MSOptions.Create(new WsasCoreOptions { FlushBatchSize = 2 }));
+        var writer = new JsonlResultWriter(new WsasCoreConfigurationSnapshot(flushBatchSize: 2));
         StationAggregateEntry[] entries = Enumerable.Range(1, 7)
             .Select(i => new StationAggregateEntry($"Station-{i:D2}", -100, 0, 100))
             .ToArray();
@@ -104,7 +103,7 @@ public sealed class JsonlResultWriterTests
     [TestMethod(DisplayName = "Returns Canceled when CancellationToken is canceled prior to or during flushing.")]
     public async Task WriteAsync_CanceledToken_ReturnsCanceledWithoutThrowing()
     {
-        var writer = new JsonlResultWriter(MSOptions.Create(new WsasCoreOptions()));
+        var writer = new JsonlResultWriter(WsasCoreConfigurationSnapshot.Default);
         var pipe = new Pipe();
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
@@ -131,7 +130,7 @@ public sealed class JsonlResultWriterTests
     [TestMethod(DisplayName = "Completes gracefully with Ok when downstream PipeReader completes early.")]
     public async Task WriteAsync_ReaderCompletedEarly_ReturnsOk()
     {
-        var writer = new JsonlResultWriter(MSOptions.Create(new WsasCoreOptions { FlushBatchSize = 1 }));
+        var writer = new JsonlResultWriter(new WsasCoreConfigurationSnapshot(flushBatchSize: 1));
         var pipe = new Pipe();
         await pipe.Reader.CompleteAsync();
 
@@ -149,7 +148,7 @@ public sealed class JsonlResultWriterTests
     [TestMethod(DisplayName = "Returns UnexpectedFailure when an entry contains out-of-range temperature tenths.")]
     public async Task WriteAsync_OutOfRangeEntryTenths_ReturnsUnexpectedFailure()
     {
-        var writer = new JsonlResultWriter(MSOptions.Create(new WsasCoreOptions()));
+        var writer = new JsonlResultWriter(WsasCoreConfigurationSnapshot.Default);
         var pipe = new Pipe();
 
         Result<AggregationError, Unit> result = await writer.WriteAsync(

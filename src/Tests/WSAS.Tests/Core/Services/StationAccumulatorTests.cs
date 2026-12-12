@@ -3,8 +3,8 @@ using System.Text;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
 using WSAS.Core.Algorithms;
+using WSAS.Core.Configuration;
 using WSAS.Core.Models;
-using WSAS.Core.Options;
 using WSAS.Core.Services;
 using WSAS.Tests.Core.TestData;
 using WSAS.Tests.Core.TestDoubles;
@@ -17,7 +17,7 @@ public sealed class StationAccumulatorTests
     [TestMethod(DisplayName = "Folds all baked-in station fixture variants into uniquely named ordinal-sorted results.")]
     public void TryRecord_AllStationFixtures_AggregatesToUniqueSortedStations()
     {
-        var options = new WsasCoreOptions { InitialCapacity = 16, MaxUniqueStations = 1_000 };
+        var options = new WsasCoreConfigurationSnapshot(initialCapacity: 16, maxUniqueStations: 1_000);
         var normalizer = new StationNameNormalizer();
 
         List<(string Variant, short Temp)> interleaved = [];
@@ -63,7 +63,7 @@ public sealed class StationAccumulatorTests
     public void TryRecord_Constant64BitHashCollision_KeepsEveryStationDistinct()
     {
         var collisionNormalizer = new CustomHashNormalizer((_, _) => 0xDEAD_BEEF_CAFE_BABEUL);
-        var options = new WsasCoreOptions { InitialCapacity = 8, MaxUniqueStations = 128 };
+        var options = new WsasCoreConfigurationSnapshot(initialCapacity: 8, maxUniqueStations: 128);
         string[] distinctStations =
         [
             "ab", "ba", "ac", "a", "aa", "aaa", " ", "  ", "   ", "s1",
@@ -105,7 +105,7 @@ public sealed class StationAccumulatorTests
             return ((ulong)id << 12) | 0x0007UL;
         });
 
-        var options = new WsasCoreOptions { InitialCapacity = 4, MaxUniqueStations = 64 };
+        var options = new WsasCoreConfigurationSnapshot(initialCapacity: 4, maxUniqueStations: 64);
         using var accumulator = new StationAccumulator(wrapNormalizer, options);
 
         // Insert 1..4 (fits before 50% growth of 8 buckets -> wraps 7 -> 0 -> 1 -> 2), then 5..20 triggers multiple GrowBuckets.
@@ -131,7 +131,7 @@ public sealed class StationAccumulatorTests
     [TestMethod(DisplayName = "Maintains exact stats and uniqueness across repeated slot, bucket, and arena resizes from InitialCapacity 1.")]
     public void TryRecord_MultipleResizesFromCapacityOne_MatchesReferenceDictionary()
     {
-        var options = new WsasCoreOptions { InitialCapacity = 1, MaxUniqueStations = 2_000 };
+        var options = new WsasCoreConfigurationSnapshot(initialCapacity: 1, maxUniqueStations: 2_000);
         using var accumulator = new StationAccumulator(new StationNameNormalizer(), options);
         var expected = new Dictionary<string, StationStats>(StringComparer.Ordinal);
 
@@ -170,7 +170,7 @@ public sealed class StationAccumulatorTests
     [TestMethod(DisplayName = "Enforces MaxUniqueStations on new stations while accepting additional measurements for existing stations.")]
     public void TryRecord_AtMaxUniqueStations_RejectsNewAndAcceptsExisting()
     {
-        var options = new WsasCoreOptions { InitialCapacity = 2, MaxUniqueStations = 3 };
+        var options = new WsasCoreConfigurationSnapshot(initialCapacity: 2, maxUniqueStations: 3);
         using var accumulator = new StationAccumulator(new StationNameNormalizer(), options);
 
         Assert.IsTrue(accumulator.TryRecord("A"u8, 10, 1).TryGetValue(out _));
@@ -192,7 +192,7 @@ public sealed class StationAccumulatorTests
     [TestMethod(DisplayName = "Combines overlapping and disjoint stations across distinct seeds while enforcing capacity and state guards.")]
     public void TryMergeFrom_CombinesAcrossSeedsAndEnforcesGuards()
     {
-        var options = new WsasCoreOptions { InitialCapacity = 2, MaxUniqueStations = 4 };
+        var options = new WsasCoreConfigurationSnapshot(initialCapacity: 2, maxUniqueStations: 4);
         var normalizer = new StationNameNormalizer();
         using var target = new StationAccumulator(normalizer, options);
         using var source = new StationAccumulator(normalizer, options);
@@ -236,7 +236,7 @@ public sealed class StationAccumulatorTests
     [TestMethod(DisplayName = "Leaves Count unchanged on invalid temperature or station name and returns empty results when empty.")]
     public void TryRecord_ValidationFailuresAndEmptyAccumulator_BehaveSafely()
     {
-        using var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions());
+        using var accumulator = new StationAccumulator(new StationNameNormalizer(), WsasCoreConfigurationSnapshot.Default);
 
         StationAggregateEntry[] emptyResults = ResultAssertions.RequireOk(accumulator.BuildSortedResults());
         Assert.IsEmpty(emptyResults);
@@ -253,8 +253,8 @@ public sealed class StationAccumulatorTests
     [TestMethod(DisplayName = "Releases resources idempotently on Dispose and rejects subsequent calls with InvalidState.")]
     public void Dispose_IsIdempotentAndTransitionsToInvalidState()
     {
-        var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions());
-        using var other = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions());
+        var accumulator = new StationAccumulator(new StationNameNormalizer(), WsasCoreConfigurationSnapshot.Default);
+        using var other = new StationAccumulator(new StationNameNormalizer(), WsasCoreConfigurationSnapshot.Default);
         Assert.IsTrue(accumulator.TryRecord("Hamburg"u8, 10).TryGetValue(out _));
 
         accumulator.Dispose();
@@ -273,7 +273,7 @@ public sealed class StationAccumulatorTests
     [TestMethod(DisplayName = "Performs zero heap allocations in steady state across 20,000 ASCII and UTF-8 measurements.")]
     public void TryRecord_SteadyStateExistingStations_AllocatesZeroManagedBytes()
     {
-        using var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreOptions { InitialCapacity = 16 });
+        using var accumulator = new StationAccumulator(new StationNameNormalizer(), new WsasCoreConfigurationSnapshot(initialCapacity: 16));
         byte[][] stations =
         [
             "Hamburg"u8.ToArray(),

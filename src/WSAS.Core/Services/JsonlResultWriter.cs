@@ -2,12 +2,11 @@ using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
 using WSAS.Core.Algorithms;
+using WSAS.Core.Configuration;
 using WSAS.Core.Models;
-using WSAS.Core.Options;
 using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.Services;
@@ -23,9 +22,9 @@ internal sealed class JsonlResultWriter : IJsonlResultWriter
 
     private readonly int _flushBatchSize;
 
-    internal JsonlResultWriter(IOptions<WsasCoreOptions> options)
+    internal JsonlResultWriter(WsasCoreConfigurationSnapshot configuration)
     {
-        _flushBatchSize = options.Value.FlushBatchSize;
+        _flushBatchSize = configuration.FlushBatchSize;
     }
 
     public async ValueTask<Result<AggregationError, Unit>> WriteAsync(

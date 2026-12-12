@@ -3,8 +3,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using WSAS.Core.Options;
 using WSAS.Service.IntegrationTests.Infrastructure;
+using WSAS.Service.Options;
 
 namespace WSAS.Service.IntegrationTests.Options;
 

@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
 using WSAS.Common.Abstractions;
-using WSAS.Core.Options;
+using WSAS.Core.Configuration;
 using WSAS.Core.Services;
 using WSAS.Tests.Core.TestDoubles;
-using MSOptions = Microsoft.Extensions.Options.Options;
 
 namespace WSAS.Tests.Core.Services;
 
@@ -12,7 +11,7 @@ public sealed class WeatherAggregatorFactoryTests
 {
     private static WeatherAggregatorFactory CreateFactory()
     {
-        var options = MSOptions.Create(new WsasCoreOptions());
+        WsasCoreConfigurationSnapshot options = WsasCoreConfigurationSnapshot.Default;
         return new WeatherAggregatorFactory(
             new JsonlRecordParser(),
             new StationAccumulatorFactory(new StationNameNormalizer(), options),

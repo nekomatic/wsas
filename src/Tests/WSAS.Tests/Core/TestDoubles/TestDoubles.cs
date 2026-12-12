@@ -3,8 +3,8 @@ using Microsoft.Extensions.Logging;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
 using WSAS.Core.Algorithms;
+using WSAS.Core.Configuration;
 using WSAS.Core.Models;
-using WSAS.Core.Options;
 using WSAS.Core.Services;
 using WSAS.Core.Services.Abstractions;
 
@@ -123,12 +123,25 @@ internal sealed class TrackingStationAccumulator : IStationAccumulator
     }
 }
 
+internal sealed class MutableTestCoreConfiguration : IWsasCoreConfiguration
+{
+    public int InitialCapacity { get; set; } = IWsasCoreConfiguration.DefaultInitialCapacity;
+
+    public int MaxUniqueStations { get; set; } = IWsasCoreConfiguration.DefaultMaxUniqueStations;
+
+    public int MaxLineBytes { get; set; } = IWsasCoreConfiguration.DefaultMaxLineBytes;
+
+    public MidpointRounding RoundingMode { get; set; } = IWsasCoreConfiguration.DefaultRoundingMode;
+
+    public int FlushBatchSize { get; set; } = IWsasCoreConfiguration.DefaultFlushBatchSize;
+}
+
 internal sealed class TrackingStationAccumulatorFactory : IStationAccumulatorFactory
 {
     private readonly IStationAccumulatorFactory _inner;
     private readonly ConcurrentQueue<TrackingStationAccumulator> _created = new();
 
-    public TrackingStationAccumulatorFactory(IStationNameNormalizer normalizer, Microsoft.Extensions.Options.IOptions<WsasCoreOptions> options)
+    public TrackingStationAccumulatorFactory(IStationNameNormalizer normalizer, WsasCoreConfigurationSnapshot options)
     {
         _inner = new StationAccumulatorFactory(normalizer, options);
     }
