@@ -101,6 +101,12 @@ internal static class StressCliCommandFactory
             Description = "Optional PRNG seed for reproducible runs. Omit for randomized seeding.",
         };
 
+        Option<bool> printResultsOption = new("--print-results", "-p")
+        {
+            Description = "Print the sorted JSONL station results (stationName, min, mean, max) after each session summary.",
+            DefaultValueFactory = static _ => true,
+        };
+
         RootCommand rootCommand = new("Standalone WSAS.Core streaming aggregation stress runner.")
         {
             stationsFileOption,
@@ -110,6 +116,7 @@ internal static class StressCliCommandFactory
             concurrencyOption,
             chunkBytesOption,
             seedOption,
+            printResultsOption,
         };
 
         rootCommand.SetAction(async (parseResult, cancellationToken) =>
@@ -121,7 +128,8 @@ internal static class StressCliCommandFactory
                 Items: parseResult.GetValue(itemsOption),
                 Concurrency: parseResult.GetValue(concurrencyOption),
                 ChunkBytes: parseResult.GetValue(chunkBytesOption),
-                Seed: parseResult.GetValue(seedOption));
+                Seed: parseResult.GetValue(seedOption),
+                PrintResults: parseResult.GetValue(printResultsOption));
 
             SessionStressRunner runner = new();
             return await runner.RunAsync(options, cancellationToken).ConfigureAwait(false);

@@ -185,12 +185,15 @@ internal sealed class SessionStressRunner
                 return false;
             }
 
-            PipeWriter nullWriter = PipeWriter.Create(Stream.Null, new StreamPipeWriterOptions(leaveOpen: true));
+            using MemoryStream? capturedResults = options.PrintResults ? new MemoryStream() : null;
+            Stream destinationStream = capturedResults ?? Stream.Null;
+            PipeWriter resultWriter = PipeWriter.Create(destinationStream, new StreamPipeWriterOptions(leaveOpen: true));
+
             Result<AggregationError, Unit> writeResult = await session
-                .WriteResultsAsync(nullWriter, cancellationToken)
+                .WriteResultsAsync(resultWriter, cancellationToken)
                 .ConfigureAwait(false);
 
-            await nullWriter.CompleteAsync().ConfigureAwait(false);
+            await resultWriter.CompleteAsync().ConfigureAwait(false);
 
             if (writeResult.TryGetError(out AggregationError writeError))
             {
@@ -212,7 +215,14 @@ internal sealed class SessionStressRunner
                 elapsed,
                 avgTimePerItemNs);
 
-            WriteSummaryLine(summary);
+            string? jsonlResults = capturedResults is not null && capturedResults.Length > 0
+                ? System.Text.Encoding.UTF8.GetString(
+                    capturedResults.GetBuffer(),
+                    0,
+                    checked((int)capturedResults.Length))
+                : null;
+
+            WriteSessionOutput(summary, jsonlResults);
             return true;
         }
         finally
@@ -221,7 +231,7 @@ internal sealed class SessionStressRunner
         }
     }
 
-    private void WriteSummaryLine(SessionSummary summary)
+    private void WriteSessionOutput(SessionSummary summary, string? jsonlResults)
     {
         string line = string.Create(
             CultureInfo.InvariantCulture,
@@ -230,6 +240,10 @@ internal sealed class SessionStressRunner
         lock (_outputLock)
         {
             Console.Out.WriteLine(line);
+            if (jsonlResults is not null)
+            {
+                Console.Out.Write(jsonlResults);
+            }
         }
     }
 

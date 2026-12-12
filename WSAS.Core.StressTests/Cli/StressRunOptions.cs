@@ -7,4 +7,5 @@ internal sealed record StressRunOptions(
     long Items,
     int Concurrency,
     int ChunkBytes,
-    int? Seed);
+    int? Seed,
+    bool PrintResults);
