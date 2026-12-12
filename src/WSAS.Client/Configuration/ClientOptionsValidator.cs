@@ -51,10 +51,10 @@ internal static class ClientOptionsValidator
         }
 
         if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out Uri? uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            uri.Scheme != Uri.UriSchemeHttp ||
             string.IsNullOrWhiteSpace(uri.Host))
         {
-            errors.Add($"Invalid service URL '{rawUrl}'. Expected an absolute http:// or https:// URL.");
+            errors.Add($"Invalid service URL '{rawUrl}'. Expected an absolute http:// URL.");
             return null;
         }
 

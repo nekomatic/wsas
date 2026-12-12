@@ -7,24 +7,23 @@ This repository is a **non-production technical test project created as part of 
 It implements a streaming **Weather Station Aggregation Service** (`WSAS.Service`, ASP.NET Core on `.NET 10`) and a standalone **Native AOT console test client** (`WSAS.Client` / `WSASClient`, BCL-only with zero NuGet or project dependencies):
 
 - **Ingestion (`POST /api/weather/aggregate`):** Streams up to `1,000,000,000` JSONL (JSON Lines) temperature measurements (`10+ GB`) over HTTP in constant `O(unique stations)` memory.
-- **Authentication:** Protects all API endpoints with a single configurable API key (`X-Api-Key` header by default) validated in constant time before reading the request body.
+- **Authentication:** Protects all API endpoints (`/api/weather/aggregate` and `/health`) with a single configurable API key (`X-Api-Key` header by default) validated in constant time before reading the request body.
 - **Aggregation & Normalization:** Aggregates `stationName` case-insensitively, computes exact `min`, `mean`, and `max` temperatures in `[-99.9, 99.9]` with 1 fractional digit, normalizes output station names to Camel Case (preserving spaces and punctuation), and returns sorted JSONL.
 
 ### Solution Structure
 
 | Project / Folder | Purpose |
 |---|---|
-| `src/Directory.Packages.props` | Central Package Management (`ManagePackageVersionsCentrally=true`) governing all NuGet package versions under `src/`. |
+| `src/Directory.Packages.props` & `src/nuget.config` | Central Package Management (`ManagePackageVersionsCentrally=true`) and single-source (`nuget.org`) restore configuration governing all projects under `src/`. |
 | `src/WSAS.Common` | Shared value types (`Result<,>`, `Unit`, `AggregationError`, `AggregationSummary`) and streaming abstractions (`IWeatherAggregator`, `IWeatherAggregatorFactory`). |
-| `src/WSAS.Core` | Web-independent streaming framing (`PipeReader` / `ReadOnlySequence<byte>`), compact UTF-8 JSONL parsing, Camel Case normalization, open-addressing hash table, and fixed-point tenths aggregation. |
-| `src/WSAS.Service` | ASP.NET Core Web API hosting `GET /health` and `POST /api/weather/aggregate`, constant-time `X-Api-Key` middleware, and configurable Kestrel `10+ GB` streaming limits. |
-| `src/WSAS.Client` | Standalone `.NET 10` Native AOT console client (`WSASClient.exe`), BCL-only (zero NuGet/project dependencies), embedding `src/Resources/stations.txt`, supporting CLI + JSON config with CLI overrides, `k`/`m` count suffixes, stdout + file output tee, and graceful `Ctrl+C` / `SIGTERM`. |
+| `src/WSAS.Core` | Isolated streaming engine (`WsasCoreFactory`, read-only `IWsasCoreConfiguration` with single-read defensive cloning), `PipeReader` / `ReadOnlySequence<byte>` line framing, compact UTF-8 JSONL parsing, Camel Case normalization, open-addressing hash table, and fixed-point tenths aggregation. |
+| `src/WSAS.Service` | ASP.NET Core Web API hosting `GET /health` and `POST /api/weather/aggregate`, constant-time `X-Api-Key` middleware, host-owned `WsasCoreOptions` / `WsasStreamingOptions` validation, and configurable Kestrel streaming limits (`200 GB` default max request body). |
+| `src/WSAS.Client` | Standalone `.NET 10` Native AOT console client (`WSASClient.exe`), BCL-only (zero NuGet/project dependencies), embedding `src/Resources/stations.txt`, supporting CLI + JSON config with CLI overrides, `k`/`m` count suffixes, `stdout` + file output tee, and graceful `Ctrl+C` / `SIGTERM`. |
 | `src/Tests/WSAS.Tests` | `MSTest.Sdk` unit tests for `WSAS.Common` and `WSAS.Core`. |
 | `src/Tests/WSAS.Service.IntegrationTests` | HTTP pipeline, authentication, options validation, and real loopback Kestrel `> 30 MB` streaming tests. |
-| `src/Tests/WSAS.Client.Tests` | Isolated `MSTest.Sdk` unit tests for `WSAS.Client` (references only `WSAS.Client`). |
-| `src/Tests/WSAS.Core.StressTests` | Standalone core throughput stress runner using embedded `src/Resources/stations.txt`. |
+| `src/Tests/WSAS.Client.Tests` | Isolated `MSTest.Sdk` unit tests for `WSAS.Client` using an in-memory filesystem abstraction (zero project dependencies outside `WSAS.Client`). |
 | `docker/` | Container build and orchestration files (`Dockerfile`, `Dockerfile.dockerignore`, `docker-compose.yml`). |
-| `*.ps1` (root) | Minimal PowerShell automation scripts for port selection, token generation, Docker image/container lifecycle, and client AOT build/run. |
+| `*.ps1` (root) | PowerShell automation scripts for port selection, token generation, Docker image/container lifecycle, and client AOT build/run. |
 
 ### Generated `build/` Layout (Gitignored & Dockerignored)
 
@@ -37,72 +36,84 @@ build/
     client.config.json  # Ready-to-run JSON config synced from build/runtime/service.env
   output/
     results.jsonl       # Default saved JSONL output file from client runs
+  logs/
+    wsas-service.log    # Optional host-exported container log file
 ```
 
 ---
 
-## 2. Assumptions
+## 2. Assumptions & Project Simplifications
 
-Because this is a non-production technical assessment, the implementation documents and relies on four explicit assumptions:
+Because this is a non-production technical assessment, the implementation relies on explicit scope boundaries and deliberate simplifications:
 
-### Assumption 001: Left-to-Right (LTR) & Printable UTF-8 Station Names
-- Station names are assumed to be **Left-to-Right (LTR)** scripts representable in UTF-8 within `1..100` bytes (Latin/extended Latin, Cyrillic, Greek, horizontal LTR CJK).
-- Right-to-Left (RTL) / Bidirectional (BiDi) scripts, explicit BiDi directional controls, on-the-fly Unicode `NFC`/`NFD` canonicalization, and locale-specific collation are out of scope (`Rune` invariant rules + `StringComparer.Ordinal` are used for Native AOT and `InvariantGlobalization=true` compatibility).
-- **Printable characters expected:** Station names are expected to contain only printable characters (plus whitespace characters covered by Assumption 002). For simplicity and hot-path performance, the backend does **not** scan for or reject non-printable/control characters (such as `NUL`, `BEL`, `BS`, `ESC`, ASCII `DEL` `0x7F`, C1 controls, or Unicode `Format` controls) beyond RFC 8259 unescaped JSON control syntax and valid UTF-8 `Rune` decoding.
+### Station Names, Scripts & Character Encoding
+- Station names are assumed to use **Left-to-Right (LTR)** scripts representable in UTF-8 within `1..100` bytes (Latin/extended Latin, Cyrillic, Greek, horizontal LTR CJK).
+- Right-to-Left (RTL) / Bidirectional (BiDi) scripts, explicit BiDi controls, on-the-fly Unicode `NFC`/`NFD` canonicalization, and locale-specific collation are out of scope (`Rune` invariant rules and `StringComparer.Ordinal` sorting are used for Native AOT and `InvariantGlobalization=true` compatibility).
+- Station names are expected to contain printable characters (plus whitespace). For hot-path throughput, the parser does not scan for or reject non-printable/control characters beyond standard RFC 8259 unescaped JSON control syntax and valid UTF-8 `Rune` decoding.
 
-### Assumption 002: Strict Compact JSONL Schema, EOL & Numeric Rules
-- **Deliberate simplified format for this test project:** For high-performance production workloads, a low-level binary protocol paired with a stream-aware recursive-descent parser is recommended instead of text-based JSONL framing.
-- **Exact compact input object:** Every record must match `{"stationName":"<json-string-body>","temperature":<temperature>}` with fixed property order, zero redundant/duplicate properties, and **zero structural whitespace** around `{`, `}`, `:`, or `,`.
+### Strict Compact JSONL Schema & Numeric Rules
+- **Deliberately simplified wire format:** Every input record must match the compact object `{"stationName":"<json-string-body>","temperature":<temperature>}` with fixed property order, zero duplicate properties, and **zero structural whitespace** around `{`, `}`, `:`, or `,`.
 - **Stream boundaries & EOLs:**
-  - *Start of stream:* Begins directly with `{` (`0x7B`), one or more EOLs, or EOF (empty stream). No UTF-8 BOM (`0xEF 0xBB 0xBF`), leading whitespace, or bare `\r` is permitted.
-  - *Between records:* Adjacent records must be separated by one or more valid EOLs (`\n` or `\r\n`, mixable). Consecutive empty lines are skipped without incrementing processed record count; bare `\r`, unseparated objects (`{...}{...}`), and whitespace-only lines (`" \t\n"`) are rejected (`MalformedJson`).
-  - *End of stream:* Trailing EOL before EOF is optional; trailing bare `\r`, trailing whitespace, or truncated objects fail (`MalformedJson`).
-  - *Line cap:* Framed lines before `\n` must not exceed `Wsas:Core:MaxLineBytes` (default `1024` bytes; `LineTooLong`).
-- **Station-name whitespace & length:** Unescaped `stationName` must be `1..100` UTF-8 bytes (escaped JSON string body `<= 600` bytes). Individual whitespace characters inside the string normalize 1-to-1 to ASCII `' '` (`0x20`) without collapsing or trimming (so whitespace-only names within `1..100` bytes remain valid and distinct by length).
-- **Mandatory 1 fractional digit for `temperature`:** Every input and output temperature matches `[-]<temp-int>.<digit>` within `[-99.9, 99.9]` (`-0.0` normalizes to `0.0`). Values missing `.d` (`12`), multi-decimal (`12.34`), exponents (`1e1`), leading `+`, or leading zeros (`01.5`) are rejected.
-- **Canonical output:** UTF-8 without BOM, sorted ascending by normalized `stationName`, zero structural whitespace, always terminated with a single `\n`.
+  - *Start of stream:* Begins directly with `{` (`0x7B`), one or more EOLs, or EOF (empty stream). UTF-8 BOM (`0xEF 0xBB 0xBF`), leading whitespace, and bare `\r` are rejected.
+  - *Between records:* Adjacent records must be separated by one or more valid EOLs (`\n` or `\r\n`, mixable). Consecutive empty lines are skipped without incrementing processed line counts; bare `\r`, unseparated objects (`{...}{...}`), and whitespace-only lines (`" \t\n"`) fail with `MalformedJson`.
+  - *End of stream:* Trailing EOL before EOF is optional; trailing bare `\r`, trailing whitespace, or truncated objects fail with `MalformedJson`.
+  - *Line cap:* Framed lines before `\n` must not exceed `Wsas:Core:MaxLineBytes` (default `1,024` bytes; `LineTooLong`).
+- **Station-name whitespace & length:** Unescaped `stationName` must be `1..100` UTF-8 bytes (escaped JSON string body `<= 600` bytes). Individual whitespace characters inside `stationName` normalize 1-to-1 to ASCII `' '` (`0x20`) without collapsing or trimming (so whitespace-only names within `1..100` bytes remain valid and distinct by length).
+- **Mandatory 1 fractional digit:** Every input and output `temperature` matches `[-]<temp-int>.<digit>` within `[-99.9, 99.9]` (`-0.0` normalizes to `0.0`). Values missing `.d`, multi-decimal values, scientific notation, leading `+`, or leading zeros are rejected.
+- **Fail-fast validation (no dead-lettering):** Processing stops on the first invalid line and returns HTTP `400 Bad Request` (`application/problem+json`) with `errorCode` and 1-based `lineNumber` rather than skipping bad records or returning partial results.
+- **Canonical output:** UTF-8 without BOM, sorted ascending by `StringComparer.Ordinal` on the Camel Case `stationName`, zero structural whitespace, always terminated by `\n`.
 
-### Assumption 003: HTTP-Only Transport (No HTTPS / TLS)
-- All local and containerized traffic uses plain HTTP (`http://`). TLS termination is out of scope for this local exercise; in production, HTTPS/TLS MUST be terminated at an ingress controller, reverse proxy, or load balancer so the API key header and payloads are encrypted in transit.
+### HTTP Stream Lifecycle & Half-Duplex Model
+- **Standard HTTP framing signals EOF:** No custom payload sentinel is used; HTTP/1.1 `Transfer-Encoding: chunked` (`0\r\n\r\n`), HTTP/1.1 `Content-Length`, or HTTP/2 `END_STREAM` signals EOF cleanly via `PipeReader` `ReadResult.IsCompleted`.
+- **Single-dataset per request:** One `POST /api/weather/aggregate` request corresponds to one complete dataset ingested on the fly and emitted sorted after EOF.
+- **Aborted transfers:** Premature client TCP disconnects or cancellations abort aggregation and discard session state rather than emitting partial aggregates.
 
-### Assumption 004: Windows Docker Desktop Runtime & Environment-Variable Token Delivery
-- Local builds and container verification target **Windows** with **Docker Desktop** running **Linux containers** and `docker` / `docker compose` available directly on the Windows PowerShell `PATH`.
-- No secrets are baked into `docker/Dockerfile` or `src/WSAS.Service/appsettings.json`. The API key is supplied at container startup via the `Authentication__ApiKey` environment variable (and the service fails fast on startup if missing or invalid).
+### Single-Node In-Memory Bounds & Rounding
+- **In-memory single-process aggregation:** Each request aggregates unique stations strictly in RAM inside a single `StationAccumulator` instance without disk spilling, external merge-sort, database persistence, or multi-node distribution.
+- **Bounded capacity:** Distinct stations per request are capped by `Wsas:Core:MaxUniqueStations` (default `100,000`) to protect the host against unbounded memory growth / cardinality floods.
+- **Exact tenths rounding:** Temperatures are accumulated as integer tenths (`short` -> `long`) and averaged via `Wsas:Core:RoundingMode` (`AwayFromZero` default; `ToEven` also supported).
+
+### Authentication & Plain HTTP Transport
+- **HTTP-only transport:** All local and containerized endpoints use plain HTTP (`http://`). TLS termination is out of scope and expected at a reverse proxy, ingress controller, or load balancer in real deployments.
+- **Single shared static API key:** Authentication relies on one shared token configured via `Authentication__ApiKey`, guarding both `POST /api/weather/aggregate` and `GET /health` (no multi-tenant keys, key rotation, RBAC, or per-client rate limiting).
+
+### Local Environment & Test Harness Scope
+- **Target environment:** Local scripts and container verification assume **Windows 10/11 (x64)** with **Docker Desktop** running **Linux containers** and `docker` / `docker compose` on the Windows PowerShell `PATH`.
+- **No baked secrets:** `docker/Dockerfile` and `src/WSAS.Service/appsettings.json` contain no API key; the token must be provided at startup via `Authentication__ApiKey`.
+- **Synthetic client & ephemeral tests:** `WSASClient` is a synthetic measurement stream generator backed by the embedded 636-station dataset (`src/Resources/stations.txt`) rather than an arbitrary file uploader. `WSAS.Client.Tests` uses an in-memory filesystem abstraction so test runs leave no residual files on disk.
 
 ---
 
 ## 3. Prerequisites
 
-To execute the full build, container, and Native AOT client workflow:
-
 - **Operating System:** Windows 10 or Windows 11 (x64).
-- **PowerShell:** PowerShell 7+ (`pwsh`, recommended) or built-in Windows PowerShell `5.1` (all root `*.ps1` scripts avoid PS7-only syntax and run cleanly on both).
-- **Docker Desktop for Windows:** Installed, running, and configured to use **Linux containers** (the service image builds on `mcr.microsoft.com/dotnet/aspnet:10.0` Linux base images), with **Docker Compose v2+** (`docker compose`) available on the Windows `PATH`.
-- **.NET 10+ SDK:** Required for local solution builds, test runs, and publishing `WSASClient`.
-- **Visual Studio 2022 / Build Tools C++ Desktop Development Workload:** Provides the MSVC linker and Windows SDK required by `.NET` Native AOT (`PublishAot=true`) when compiling `WSASClient.exe` on Windows. *(Building/running only the containerized `WSAS.Service` uses the .NET SDK Docker image and does not require local C++ tools.)*
+- **PowerShell:** PowerShell 7+ (`pwsh`, recommended) or built-in Windows PowerShell `5.1` (all root `*.ps1` scripts support both).
+- **Docker Desktop for Windows:** Installed, running in **Linux containers** mode, with **Docker Compose v2+** (`docker compose`) on `PATH`.
+- **.NET 10+ SDK:** Required for building, testing, running locally, and publishing `WSASClient`.
+- **Visual Studio 2022 / Build Tools C++ Desktop Development Workload:** Required only when compiling `WSAS.Client` with Native AOT (`PublishAot=true`) on Windows. Running `WSAS.Client` via `dotnet run` or running only containerized `WSAS.Service` does not require local C++ build tools.
 
 ---
 
-## 4. Quick Start (Step-by-Step PowerShell Workflow)
+## 4. Quick Start (PowerShell Script Workflow)
 
-Run the following commands from the repository root in PowerShell:
+Run the following scripts from the repository root in PowerShell:
 
-### Step 1: Find a Free Host Port
-Finds an available local TCP port (`8080..8999`), saves `WSAS_PORT` into `build/runtime/service.env`, and prints the selected port to `stdout`:
+### Step 1: Select a Free Host Port
+Finds an available TCP port (`8080..8999`), saves `WSAS_PORT` into `build/runtime/service.env`, and prints it:
 
 ```powershell
 .\Find-FreePort.ps1
 ```
 
 ### Step 2: Generate an API Key Token
-Generates a cryptographically random 43-character URL-safe ASCII token (`[A-Za-z0-9_-]`), saves `WSAS_API_KEY` into `build/runtime/service.env`, and prints the token to `stdout`:
+Generates a random 43-character URL-safe ASCII token (`[A-Za-z0-9_-]`), saves `WSAS_API_KEY` into `build/runtime/service.env`, and prints it:
 
 ```powershell
 .\New-ApiKey.ps1
 ```
 
-### Step 3: Build (or Rebuild on Change) the Docker Image
-Builds `wsas-service:local` via `docker/docker-compose.yml` and BuildKit layer caching. Because `docker/Dockerfile` copies only `src/Directory.Packages.props`, `src/WSAS.Common/`, `src/WSAS.Core/`, and `src/WSAS.Service/` (paired with `docker/Dockerfile.dockerignore`), subsequent runs return from cache unless those service layers change:
+### Step 3: Build (or Rebuild) the Docker Image
+Builds `wsas-service:local` via `docker/docker-compose.yml` using BuildKit caching:
 
 ```powershell
 .\Build-ServiceImage.ps1
@@ -111,13 +122,13 @@ Builds `wsas-service:local` via `docker/docker-compose.yml` and BuildKit layer c
 ```
 
 ### Step 4: Start the Service Container
-Starts container `wsas-service` in detached mode mapped to `WSAS_PORT` with `Authentication__ApiKey` from `build/runtime/service.env`, and waits until authenticated `GET /health` returns HTTP `200`:
+Starts `wsas-service` in detached mode mapped to `WSAS_PORT` with `Authentication__ApiKey` from `build/runtime/service.env`, and waits until authenticated `GET /health` returns HTTP `200`:
 
 ```powershell
 .\Start-ServiceContainer.ps1
 
-# Optional explicit overrides, log verbosity/format, or attached foreground logs:
-.\Start-ServiceContainer.ps1 -Port 8090 -ApiKey "my-custom-32-char-minimum-api-key!!"
+# Optional explicit overrides, log verbosity/format, or foreground logs:
+.\Start-ServiceContainer.ps1 -Port 8090 -ApiKey "replace-with-32-plus-char-ascii-api-key-01234567"
 .\Start-ServiceContainer.ps1 -LogLevel Debug -LogFormat simple
 .\Start-ServiceContainer.ps1 -Foreground
 ```
@@ -129,94 +140,151 @@ Publishes `src/WSAS.Client` as a standalone Native AOT executable to `build/clie
 .\Build-ClientAot.ps1
 ```
 
-### Step 6: Run the Test Client (via Script or Directly)
-
-**Option A -- Via PowerShell script** (reads `build/runtime/service.env` automatically, writes results to `stdout` and `build/output/results.jsonl`):
+### Step 6: Run the Test Client
 
 ```powershell
+# Via PowerShell script (reads build/runtime/service.env; writes to stdout + build/output/results.jsonl):
 .\Run-Client.ps1 -Measurements 100k
 .\Run-Client.ps1 -Measurements 10m -Seed 42
 .\Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Measurements 1m
-```
 
-**Option B -- Directly invoking `WSASClient.exe`:**
-
-```powershell
-# Using the auto-generated JSON configuration file:
+# Or invoke WSASClient.exe directly:
 .\build\client\WSASClient.exe --config .\build\client\client.config.json
-
-# Using JSON config with CLI overrides (CLI always overrides JSON properties):
 .\build\client\WSASClient.exe -c .\build\client\client.config.json -n 5m -o .\build\output\run-5m.jsonl
-
-# Pure CLI flags (accepts raw integers, <int>k, or <int>m up to 1,000,000,000):
 .\build\client\WSASClient.exe --url http://localhost:8080 --token "<token>" --measurements 1m --output .\build\output\results.jsonl
-
-# Show all CLI flags:
 .\build\client\WSASClient.exe --help
 ```
 
-Press `Ctrl+C` during a large run to cancel cleanly: the client aborts the HTTP upload, removes any temporary `.tmp` output file, and exits with code `130`.
+Press `Ctrl+C` during a run to cancel cleanly: the client aborts the HTTP upload, deletes any temporary `.tmp` output file, and exits with code `130`.
 
-### Stopping the Container
-Stop and remove the running `wsas-service` container gracefully (`SIGTERM`, honoring `stop_grace_period: 130s`):
-
-```powershell
-# Recommended (via script):
-.\Stop-ServiceContainer.ps1
-
-# Equivalent direct Docker Compose / Docker CLI commands:
-docker compose -f docker/docker-compose.yml down
-# or stop only without removing:
-docker stop wsas-service
-```
-
-To inspect live container logs or resource usage while running:
-
-```powershell
-docker logs -f wsas-service
-docker stats wsas-service
-```
+*(See [Section 6](#6-stopping--full-teardown) when you are ready to stop the service and remove runtime artifacts.)*
 
 ---
 
-## 5. Manual Build, Test & Docker Commands
+## 5. Raw CLI Operations (Without PowerShell Scripts)
 
-### Solution Build & Automated Tests
+Every build, test, run, publish, and probe operation can be executed directly with standard `dotnet`, `docker`, `docker compose`, and `curl.exe` commands without invoking any `*.ps1` script.
 
-```powershell
-dotnet build
-dotnet test --no-build
-```
-
-### Run Standalone Core Throughput Stress Runner
+### Build Solution & Run Automated Tests
 
 ```powershell
-dotnet run --project src/Tests/WSAS.Core.StressTests -c Release -- --raw-stations 636 --items 1000000 --sessions 2 --concurrency 2 --print-results false
+# Build entire solution in Release (also runs AOT/trim and configuration source-gen analyzers)
+dotnet build Broadridge-vs.slnx -c Release
+
+# Run all test suites across the solution (Microsoft.Testing.Platform)
+dotnet test --solution Broadridge-vs.slnx -c Release --no-build
+
+# Or run individual test projects directly
+dotnet test --project src/Tests/WSAS.Tests/WSAS.Tests.csproj -c Release
+dotnet test --project src/Tests/WSAS.Service.IntegrationTests/WSAS.Service.IntegrationTests.csproj -c Release
+dotnet test --project src/Tests/WSAS.Client.Tests/WSAS.Client.Tests.csproj -c Release
 ```
 
-### Run `WSAS.Service` Locally Without Docker
+### Run & Probe `WSAS.Service` Locally (No Docker, No Scripts)
 
 ```powershell
-$env:Authentication__ApiKey = .\New-ApiKey.ps1
-dotnet run --project src/WSAS.Service/WSAS.Service.csproj --urls http://localhost:5080
+# Terminal 1: Start WSAS.Service with an explicit >= 32-char ASCII API key
+$env:Authentication__ApiKey = "replace-with-32-plus-char-ascii-api-key-01234567"
+dotnet run --project src/WSAS.Service/WSAS.Service.csproj -c Release --urls http://localhost:5080
+
+# Terminal 2: Verify authenticated /health (200 OK) and unauthenticated rejection (401)
+curl.exe -i -H "X-Api-Key: replace-with-32-plus-char-ascii-api-key-01234567" http://localhost:5080/health
+curl.exe -i http://localhost:5080/health
 ```
 
-### Raw Docker Commands (Without Scripts / Compose)
+### Build & Run `WSAS.Service` with Raw `docker` CLI (No Compose, No Scripts)
 
 ```powershell
 docker build -f docker/Dockerfile -t wsas-service:local .
-docker run --rm -d --name wsas-service -p 8080:8080 -e Authentication__ApiKey="<token>" wsas-service:local
-docker stop wsas-service
+
+docker run --rm -d --name wsas-service -p 8080:8080 `
+  -e Authentication__ApiKey="replace-with-32-plus-char-ascii-api-key-01234567" `
+  -e Logging__LogLevel__Default=Information `
+  -e Logging__Console__FormatterName=json `
+  wsas-service:local
+
+curl.exe -i -H "X-Api-Key: replace-with-32-plus-char-ascii-api-key-01234567" http://localhost:8080/health
+docker logs -f wsas-service
+```
+
+### Build & Run `WSAS.Service` with Raw `docker compose` CLI (No Scripts)
+
+```powershell
+docker compose -f docker/docker-compose.yml build wsas-service
+
+$env:WSAS_PORT = "8080"
+$env:WSAS_API_KEY = "replace-with-32-plus-char-ascii-api-key-01234567"
+$env:WSAS_LOG_LEVEL = "Information"
+$env:WSAS_LOG_FORMAT = "json"
+docker compose -f docker/docker-compose.yml up -d --no-build --force-recreate wsas-service
+
+curl.exe -i -H "X-Api-Key: replace-with-32-plus-char-ascii-api-key-01234567" http://localhost:8080/health
+```
+
+### Publish or Run `WSAS.Client` Directly (No Scripts)
+
+```powershell
+# Option 1: Publish standalone Native AOT executable (requires MSVC C++ Build Tools)
+dotnet publish src/WSAS.Client/WSAS.Client.csproj -c Release -o build/client
+.\build\client\WSASClient.exe --url http://localhost:8080 --token "replace-with-32-plus-char-ascii-api-key-01234567" --measurements 100k --output build\output\results.jsonl
+
+# Option 2: Run directly via dotnet CLI without compiling Native AOT (no C++ tools required)
+dotnet run --project src/WSAS.Client/WSAS.Client.csproj -c Release -- --url http://localhost:8080 --token "replace-with-32-plus-char-ascii-api-key-01234567" --measurements 100k
+```
+
+### Send a Direct JSONL Request with `curl.exe`
+
+```powershell
+curl.exe -sS -X POST http://localhost:8080/api/weather/aggregate `
+  -H "X-Api-Key: replace-with-32-plus-char-ascii-api-key-01234567" `
+  -H "Content-Type: application/x-ndjson; charset=utf-8" `
+  --data-binary "@sample.jsonl"
 ```
 
 ---
 
-## 6. API Key Configuration
+## 6. Stopping & Full Teardown
 
-- **Server setting:** `Authentication:ApiKey` (environment variable `Authentication__ApiKey`), default header `Authentication:HeaderName = "X-Api-Key"`, max header size `Authentication:MaxHeaderBytes = 256`.
+### Stop a Running Local Process or Container
+
+```powershell
+# Local non-Docker `dotnet run`: press Ctrl+C in the terminal hosting WSAS.Service
+
+# Container started via .\Start-ServiceContainer.ps1 or docker compose:
+.\Stop-ServiceContainer.ps1
+# Or raw Docker Compose:
+docker compose -f docker/docker-compose.yml down --remove-orphans
+
+# Container started via raw `docker run --rm ...` (auto-removes on stop):
+docker stop wsas-service
+```
+
+### Full Cleanup (Container, Local Image & Generated Artifacts)
+
+```powershell
+# Stop container AND remove the locally built wsas-service:local image via Compose:
+docker compose -f docker/docker-compose.yml down --rmi local --remove-orphans
+
+# Or via raw Docker CLI (if started with `docker run` without `--rm` or to remove image):
+docker rm -f wsas-service
+docker rmi wsas-service:local
+
+# Remove generated runtime env files, Native AOT binaries, JSONL outputs, and exported logs:
+Remove-Item -Path build -Recurse -Force -ErrorAction SilentlyContinue
+
+# Verify no wsas-service container remains:
+docker ps -a --filter name=wsas-service
+```
+
+---
+
+## 7. API Key & Service Configuration
+
+- **Authentication settings (`Authentication`):** `ApiKey` (`Authentication__ApiKey`), `HeaderName` (default `"X-Api-Key"`), `MaxHeaderBytes` (default `256`).
 - **Fail-closed startup validation:** `WSAS.Service` refuses to start if `Authentication:ApiKey` is missing, empty, contains whitespace/control/non-ASCII characters, or exceeds `MaxHeaderBytes`. Keys shorter than `32` characters log a startup warning.
-- **Constant-time check:** `ApiKeyAuthenticationMiddleware` hashes both the configured key and incoming header value with SHA-256 and compares them via `CryptographicOperations.FixedTimeEquals` before reading the request body. Unauthorized requests immediately return `401 Unauthorized` with `WWW-Authenticate: ApiKey`, `Connection: close`, and RFC 7807 `application/problem+json`.
-- **Client configuration precedence:** `CLI flags > JSON config file (--config) > Built-in defaults`. Unknown JSON properties are strictly rejected (`Exit 2`) so typos fail fast.
+- **Constant-time check:** `ApiKeyAuthenticationMiddleware` hashes both the configured key and incoming header value with SHA-256 and compares them via `CryptographicOperations.FixedTimeEquals` before reading the request body. Unauthorized requests return `401 Unauthorized` with `WWW-Authenticate: ApiKey`, `Connection: close`, and RFC 9457 `application/problem+json`.
+- **Core & streaming bounds (`Wsas:Core` / `Wsas:Streaming`):** Defaults in `src/WSAS.Service/appsettings.json` configure `InitialCapacity = 1024`, `MaxUniqueStations = 100000`, `MaxLineBytes = 1024`, `RoundingMode = "AwayFromZero"`, `FlushBatchSize = 256`, `MaxRequestBodyBytes = 200000000000` (`200 GB`), `MinRequestBodyBytesPerSecond = 1024`, `MinRequestBodyGracePeriodSeconds = 30`, `RequestHeadersTimeoutSeconds = 30`, `KeepAliveTimeoutSeconds = 130`, and `ShutdownTimeoutSeconds = 120`.
+- **Client configuration precedence:** `CLI flags > JSON config file (--config) > Built-in defaults`. Unknown JSON properties are rejected (`Exit 2`) so typos fail fast.
 
 ### Example `client.config.json`
 
@@ -244,7 +312,7 @@ docker stop wsas-service
 
 ---
 
-## 7. Example Input & Output
+## 8. Example Input & Output
 
 ### Request (`POST /api/weather/aggregate`, `X-Api-Key: <token>`, `Content-Type: application/x-ndjson; charset=utf-8`)
 
@@ -281,17 +349,18 @@ docker stop wsas-service
 
 ---
 
-## 8. Design Decisions & Performance Considerations
+## 9. Design Decisions & Performance Considerations
 
+- **Isolated `WSAS.Core` engine & immutable configuration boundary:** Consumers only interact with `WSAS.Core` via `WsasCoreFactory` and the read-only `IWsasCoreConfiguration` contract, receiving `IWeatherAggregatorFactory` from `WSAS.Common`. Every configuration property is cloned once into an internal immutable snapshot before validation and private pipeline instantiation, keeping internal services out of host DI and eliminating post-startup mutation / TOCTOU issues.
 - **True `O(unique stations)` streaming memory:** `WSAS.Service` reads directly from `HttpContext.Request.BodyReader` (`PipeReader`) and frames lines across arbitrary TCP chunk boundaries with `SequenceReader<byte>` and `Utf8JsonReader` without buffering the HTTP payload.
 - **Zero-allocation hot path:** Station folding uses stack buffers (`stackalloc`), custom FNV-1a + Murmur3 64-bit hashing with per-session random seeds (hash-flooding resistance), and a flat `ArrayPool<T>`-backed open-addressing hash table + contiguous UTF-8 key arena.
 - **Exact fixed-point temperature arithmetic:** Temperatures are decoded directly from UTF-8 bytes into `short` integer tenths (`-999..999`) and accumulated in `long` sums (`StationStats`), eliminating IEEE-754 floating-point drift across `1,000,000,000` records while preserving exact `.0` 1-decimal formatting.
-- **Configurable Kestrel streaming bounds (`Wsas:Streaming`):** Defaults allow `200 GB` request bodies (covering 1B worst-case records with headroom) while retaining active slow-loris protection (`MinRequestBodyBytesPerSecond = 1024`, `MinRequestBodyGracePeriodSeconds = 30`), header/keep-alive timeouts, and graceful shutdown timeout (`120s`).
-- **Zero third-party NuGet dependencies & Native AOT compatibility:** All projects depend exclusively on the .NET 10 BCL and first-party Microsoft packages; `WSAS.Client` has zero NuGet dependencies and compiles cleanly to a standalone Native AOT executable (`WSASClient.exe`) using `System.Text.Json` compile-time source generation.
+- **Configurable Kestrel streaming bounds (`Wsas:Streaming`):** Defaults allow `200 GB` request bodies while retaining active slow-loris protection (`MinRequestBodyBytesPerSecond = 1024`, `MinRequestBodyGracePeriodSeconds = 30`), header/keep-alive timeouts, and `120s` graceful shutdown drain.
+- **Minimal dependencies & Native AOT compatibility:** All projects rely exclusively on the `.NET 10` BCL and first-party Microsoft packages (`WSAS.Core` references only `Microsoft.Extensions.Logging.Abstractions`; `WSAS.Client` has zero NuGet dependencies and compiles to standalone Native AOT via `System.Text.Json` source generation).
 
 ---
 
-## 9. Container Logging & Observability
+## 10. Container Logging & Observability
 
 `WSAS.Service` and `WSAS.Core` emit compile-time source-generated `[LoggerMessage]` events (`EventId` `1000..1005` and `2000..2012`) **only at lifecycle and request boundaries** (startup/shutdown, auth failures, aggregation completion/abort/error), never per input measurement line and never logging configured or caller-supplied API keys:
 
@@ -304,10 +373,12 @@ docker stop wsas-service
   - Environment variables in `docker/docker-compose.yml`: `Logging__LogLevel__Default` (`WSAS_LOG_LEVEL`, default `Information`) and `Logging__Console__FormatterName` (`WSAS_LOG_FORMAT`, default `json`).
   - Script flags: `.\Start-ServiceContainer.ps1 -LogLevel Debug -LogFormat simple`.
 - **Inspecting or exporting logs on Windows host:**
+
   ```powershell
   docker logs -f wsas-service
+  docker stats wsas-service
+
   # Optional export to build/logs/:
   New-Item -ItemType Directory -Path build\logs -Force | Out-Null
   docker logs wsas-service > build\logs\wsas-service.log
   ```
-- **Production extension:** In production container orchestrators (Kubernetes, ECS, Swarm), `stdout` JSON lines are collected directly by node-level agents (e.g., Fluent Bit, Vector, OpenTelemetry Collector) without modifying the service container.

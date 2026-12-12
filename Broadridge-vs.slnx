@@ -8,9 +8,13 @@
     <File Path="src/Resources/stations.txt" />
   </Folder>
   <Folder Name="/Solution Items/">
+    <File Path=".gitignore" />
     <File Path="global.json" />
-    <File Path="src/Directory.Packages.props" />
+    <File Path="README.md" />
     <File Path="src/nuget.config" />
+  </Folder>
+  <Folder Name="/Solution Items/src/">
+    <File Path="src/Directory.Packages.props" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="src/Tests/WSAS.Client.Tests/WSAS.Client.Tests.csproj" />

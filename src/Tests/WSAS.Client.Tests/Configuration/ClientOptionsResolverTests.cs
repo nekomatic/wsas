@@ -61,7 +61,7 @@ public sealed class ClientOptionsResolverTests
         string overrideOutput = Path.Combine(VirtualDir, "cli-out.jsonl");
         var cli = new ClientCliInput(
             ConfigPath: configPath,
-            Url: "https://cli-host:8443/custom/ingest",
+            Url: "http://cli-host:8081/custom/ingest",
             ApiKey: "cli-key",
             ApiKeyHeader: "X-Cli-Key",
             Measurements: "5m",
@@ -74,7 +74,7 @@ public sealed class ClientOptionsResolverTests
 
         Assert.IsTrue(ok, string.Join("; ", errors));
         Assert.IsNotNull(options);
-        Assert.AreEqual("https://cli-host:8443/custom/ingest", options.EndpointUri.AbsoluteUri);
+        Assert.AreEqual("http://cli-host:8081/custom/ingest", options.EndpointUri.AbsoluteUri);
         Assert.AreEqual("cli-key", options.ApiKey);
         Assert.AreEqual("X-Cli-Key", options.ApiKeyHeader);
         Assert.AreEqual(5_000_000L, options.Measurements);
@@ -143,6 +143,7 @@ public sealed class ClientOptionsResolverTests
     [TestMethod(DisplayName = "Rejects missing required fields and out-of-bounds parameter values.")]
     [DataRow(null, "k", "X-Api-Key", "10", null, 65536, 0)]
     [DataRow("ftp://localhost:5000", "k", "X-Api-Key", "10", null, 65536, 0)]
+    [DataRow("https://localhost:5000", "k", "X-Api-Key", "10", null, 65536, 0)]
     [DataRow("http://localhost:5000", "", "X-Api-Key", "10", null, 65536, 0)]
     [DataRow("http://localhost:5000", "bad\r\nkey", "X-Api-Key", "10", null, 65536, 0)]
     [DataRow("http://localhost:5000", "k", "Bad Header", "10", null, 65536, 0)]
