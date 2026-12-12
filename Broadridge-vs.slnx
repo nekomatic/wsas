@@ -1,15 +1,25 @@
 <Solution>
+  <Folder Name="/docker/">
+    <File Path="docker/docker-compose.yml" />
+    <File Path="docker/Dockerfile" />
+    <File Path="docker/Dockerfile.dockerignore" />
+  </Folder>
   <Folder Name="/Resources/">
-    <File Path="Resources/stations.txt" />
+    <File Path="src/Resources/stations.txt" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="global.json" />
+    <File Path="src/Directory.Packages.props" />
+    <File Path="src/nuget.config" />
   </Folder>
   <Folder Name="/Tests/">
-    <Project Path="Tests/WSAS.Client.Tests/WSAS.Client.Tests.csproj" />
-    <Project Path="Tests/WSAS.Core.StressTests/WSAS.Core.StressTests.csproj" />
-    <Project Path="Tests/WSAS.Service.IntegrationTests/WSAS.Service.IntegrationTests.csproj" />
-    <Project Path="Tests/WSAS.Tests/WSAS.Tests.csproj" />
+    <Project Path="src/Tests/WSAS.Client.Tests/WSAS.Client.Tests.csproj" />
+    <Project Path="src/Tests/WSAS.Core.StressTests/WSAS.Core.StressTests.csproj" />
+    <Project Path="src/Tests/WSAS.Service.IntegrationTests/WSAS.Service.IntegrationTests.csproj" />
+    <Project Path="src/Tests/WSAS.Tests/WSAS.Tests.csproj" />
   </Folder>
-  <Project Path="WSAS.Client/WSAS.Client.csproj" />
-  <Project Path="WSAS.Common/WSAS.Common.csproj" />
-  <Project Path="WSAS.Core/WSAS.Core.csproj" />
-  <Project Path="WSAS.Service/WSAS.Service.csproj" />
+  <Project Path="src/WSAS.Client/WSAS.Client.csproj" />
+  <Project Path="src/WSAS.Common/WSAS.Common.csproj" />
+  <Project Path="src/WSAS.Core/WSAS.Core.csproj" />
+  <Project Path="src/WSAS.Service/WSAS.Service.csproj" />
 </Solution>
