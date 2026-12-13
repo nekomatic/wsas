@@ -24,10 +24,12 @@ sequenceDiagram
         Endpoint->>Kestrel: reader.AdvanceTo(consumed, end)
     end
     Endpoint->>Session: CompleteAsync(ct) -> BuildSortedResults (Synchronous)
-    Endpoint->>Kestrel: await WriteResultsAsync(Response.BodyWriter) [Async I/O]
+    Endpoint->>Session: WriteResultsAsync(Response.BodyWriter, ct)
+    Session->>Kestrel: JsonlResultWriter.WriteAsync -> await FlushAsync [Async I/O]
+    Endpoint->>Kestrel: await Response.BodyWriter.CompleteAsync(ct) [Async I/O]
 ```
 
-In `WSAS.Service`, asynchronous `await` occurs **only at true network I/O boundaries**: reading chunks from `HttpContext.Request.BodyReader` (`PipeReader.ReadAsync`) and flushing sorted output batches to `HttpContext.Response.BodyWriter` (`PipeWriter.FlushAsync`).
+In `WSAS.Service`, asynchronous `await` occurs **only at true network I/O boundaries**: reading chunks from `HttpContext.Request.BodyReader` (`PipeReader.ReadAsync`), flushing sorted output batches to `HttpContext.Response.BodyWriter` (`PipeWriter.FlushAsync` / `CompleteAsync`), and serializing `/health` or `ProblemDetails` JSON responses (`JsonSerializer.SerializeAsync`).
 
 Once `ReadAsync` delivers an in-memory `ReadOnlySequence<byte>`, `WeatherAggregatorSession.PushAsync` executes the entire framing, parsing, folding, hashing, and accumulation chain **synchronously** on the current thread and returns `ValueTask.FromResult(...)` with zero state-machine allocations or thread hops. `CompleteAsync` likewise finalizes and sorts results synchronously before returning `ValueTask.FromResult(...)`.
 
@@ -35,7 +37,7 @@ Once `ReadAsync` delivers an in-memory `ReadOnlySequence<byte>`, `WeatherAggrega
 
 ```mermaid
 flowchart LR
-    Seq["ReadOnlySequence.FirstSpan (ReadOnlySpan)"] -->|"Sync call"| Frame["JsonlFraming (stackalloc fallback)"]
+    Seq["ReadOnlySequence<byte> (SequenceReader)"] -->|"Sync call"| Frame["JsonlFraming (FirstSpan / stackalloc / WsasCoreBufferPools.LineBuffers)"]
     Frame -->|"Sync ref struct param"| Parse["JsonlRecordParser (Utf8JsonReader + ValueSpan)"]
     Parse -->|"Sync out ReadOnlySpan"| Accum["StationAccumulator (stackalloc fold + SequenceEqual)"]
 ```
@@ -45,7 +47,7 @@ In C# and .NET, `ReadOnlySpan<byte>`, `Span<byte>`, `SequenceReader<byte>`, and 
 | Language / Runtime Constraint | Synchronous `WSAS.Core` Pipeline | Per-Record `async` / Channels / Rx |
 |---|---|---|
 | `ref struct` (`ReadOnlySpan<byte>`, `stackalloc`) | Passed directly down the call stack with zero heap copies | Cannot cross `await` or be used as `T` in `IObservable<T>`, `Channel<T>`, or `IAsyncEnumerable<T>` |
-| Per-line buffer lifetime | Points straight into `PipeReader` or stack memory for the duration of the synchronous call | Must copy each line into `byte[]` or `string` (`10^9` allocations) to survive async suspension or push callbacks |
+| Per-line buffer lifetime | Points straight into `PipeReader`, `stackalloc` (`<= 1,024` B), or a private `WsasCoreBufferPools.LineBuffers` array (`> 1,024` B) for the duration of the synchronous call | Must copy each line into `byte[]` or `string` (`10^9` allocations) to survive async suspension or push callbacks |
 | `IJsonlLineConsumer` dispatch | Generic struct (`struct SessionLineConsumer`) passed by `ref` and devirtualized/inlined by JIT | Interface/delegate/observer virtual dispatch + closure captures per record |
 
 ## Why Avoid Reactive Extensions (Rx), Channels, and Per-Record Async

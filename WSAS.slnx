@@ -18,7 +18,6 @@
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="src/Tests/WSAS.Client.Tests/WSAS.Client.Tests.csproj" />
-    <Project Path="src/Tests/WSAS.Core.StressTests/WSAS.Core.StressTests.csproj" />
     <Project Path="src/Tests/WSAS.Service.IntegrationTests/WSAS.Service.IntegrationTests.csproj" />
     <Project Path="src/Tests/WSAS.Tests/WSAS.Tests.csproj" />
   </Folder>

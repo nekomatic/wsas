@@ -17,6 +17,7 @@
 **/*.jfm
 **/*.md
 **/*.ps1
+**/appsettings.Development.json
 **/bin
 **/build
 **/docker

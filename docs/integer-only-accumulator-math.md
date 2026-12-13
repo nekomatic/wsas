@@ -10,7 +10,7 @@ flowchart LR
     Parse --> InPlace["In-place update on _slots[slotIndex].Stats"]
     InPlace -->|"Repeat row"| Sum["SumTenths += -123, Count += 1, Min/Max"]
     Sum -->|"EOF once per station"| Mean["TryComputeMeanTenths (integer division + 2*|rem| rounding)"]
-    Mean --> Format["TryFormatTenths -> stackalloc byte[5] -> PipeWriter.WriteRawValue"]
+    Mean --> Format["TryFormatTenths -> stackalloc byte[5] -> Utf8JsonWriter.WriteRawValue -> PipeWriter"]
 ```
 
 Every valid input temperature lies in `[-99.9, 99.9]` with exactly one fractional digit. Multiplying by `10` maps the entire domain losslessly onto signed integers in `[-999, 999]` (tenths of a degree Celsius).
@@ -23,8 +23,8 @@ Because `StationStats` is stored inline as a value type inside `StationSlot` ins
 flowchart TD
     MaxRows["Max measurements = 1,000,000,000 (10^9)"] --> MaxAbs["Max abs tenths = 999"]
     MaxAbs --> WorstSum["Worst-case abs SumTenths = 9.99 x 10^11"]
-    WorstSum --> Int64["long (Int64) max = 9.22 x 10^18 (~9,223,000x headroom)"]
-    WorstSum --> Int32["int (Int32) max = 2.14 x 10^9 (overflows at ~2.15M max-temp rows)"]
+    WorstSum --> Int64["long (Int64) max = 9.22 x 10^18 (~9,232,600x headroom)"]
+    WorstSum --> Int32["int (Int32) max = 2.15 x 10^9 (overflows at ~2.15M max-temp rows)"]
 ```
 
 `StationStats` uses `[StructLayout(LayoutKind.Sequential)]` and packs four fields into `24` bytes (`8 + 8 + 2 + 2` + `4` bytes alignment padding), fitting cleanly inside a single 64-byte CPU cache line.
@@ -46,11 +46,14 @@ flowchart TD
     RemZero -->|"Yes"| Exact["meanTenths = (short)quotient"]
     RemZero -->|"No"| DoubleRem["absRemDoubled = 2 * |remainder|"]
     DoubleRem --> Mode{"RoundingMode"}
-    Mode -->|"AwayFromZero"| AFZ["round if absRemDoubled >= Count"]
-    Mode -->|"ToEven"| TE["round if absRemDoubled > Count or (tie and quotient odd)"]
-    AFZ --> Step["quotient += remainder > 0 ? 1 : -1"]
-    TE --> Step
-    Step --> Out["Measurements.TryFormatTenths -> WriteRawValue"]
+    Mode -->|"AwayFromZero"| AFZ{"absRemDoubled >= Count?"}
+    Mode -->|"ToEven"| TE{"absRemDoubled > Count or (tie and quotient odd)?"}
+    AFZ -->|"Yes"| Step["quotient += remainder > 0 ? 1 : -1"]
+    TE -->|"Yes"| Step
+    AFZ -->|"No"| Out["Measurements.TryFormatTenths -> Utf8JsonWriter.WriteRawValue"]
+    TE -->|"No"| Out
+    Exact --> Out
+    Step --> Out
 ```
 
 Mean division executes **once per unique station** at stream completion (`StationAccumulator.BuildSortedResults`), never inside the per-measurement hot loop. Unsigned `ulong` comparison (`absRemDoubled` vs. `Count`) prevents signed overflow when doubling `remainder`, and deterministic `AwayFromZero` or `ToEven` rounding is applied purely with integer arithmetic.

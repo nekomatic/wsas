@@ -9,16 +9,16 @@ flowchart TD
     Seq["PipeReader ReadOnlySequence (utf8Chunk)"] --> Scan["SequenceReader.TryReadTo('\n')"]
     Scan -->|"No '\n' left & !isCompleted"| TailCheck{"remaining.Length > MaxLineBytes?"}
     TailCheck -->|"Yes"| ErrLen["LineTooLong error"]
-    TailCheck -->|"No"| KeepTail["AdvanceTo(consumed, end), mark hasUnconsumedTail"]
+    TailCheck -->|"No"| KeepTail["Return consumed to caller; caller calls AdvanceTo(consumed, end)"]
     Scan -->|"No '\n' left & isCompleted"| FinalTail{"!remaining.IsEmpty?"}
-    FinalTail -->|"Yes"| DispatchFinal["TryDispatchLine (stripTrailingCr = false)"]
+    FinalTail -->|"Yes"| DispatchFinal["TryDispatchLine (MaxLineBytes guard, stripTrailingCr = false)"]
     FinalTail -->|"No"| Done["Return consumed = End"]
-    Scan -->|"Line found"| DispatchLine["TryDispatchLine (stripTrailingCr = true)"]
+    Scan -->|"Line found"| DispatchLine["TryDispatchLine (MaxLineBytes guard, stripTrailingCr = true)"]
     DispatchLine --> SegCheck{"lineSequence.IsSingleSegment?"}
     DispatchFinal --> SegCheck
     SegCheck -->|"Yes (Zero-copy fast path)"| FastSpan["Slice FirstSpan directly as ReadOnlySpan"]
     SegCheck -->|"No & length <= 1024 B"| StackCopy["Copy to stackalloc byte buffer"]
-    SegCheck -->|"No & length > 1024 B"| PoolCopy["Rent ArrayPool byte buffer and copy"]
+    SegCheck -->|"No & length > 1024 B"| PoolCopy["Rent private WsasCoreBufferPools.LineBuffers array and copy"]
     FastSpan --> EmptyCheck{"lineSpan.IsEmpty?"}
     StackCopy --> EmptyCheck
     PoolCopy --> EmptyCheck
@@ -32,7 +32,7 @@ flowchart TD
 
 | Stage | Fast Path (Zero-Copy) | Fallback Path (Bounded Copy) | Limit / Guard |
 |---|---|---|---|
-| Line framing (`JsonlFraming`) | `lineSequence.IsSingleSegment` slices `FirstSpan` directly | `stackalloc byte[lineLength]` (`<= 1,024` B) or `ArrayPool<byte>.Shared` (`> 1,024` B) | `MaxLineBytes` (default `1,024`), `MaxRecords` (default `1,000,000,000`) |
+| Line framing (`JsonlFraming`) | `lineSequence.IsSingleSegment` slices `FirstSpan` directly | `stackalloc byte[lineLength]` (`<= 1,024` B) or private `WsasCoreBufferPools.LineBuffers` (`> 1,024` B) | `MaxLineBytes` (default `1,024`), `MaxRecords` (default `1,000,000,000`) |
 | `stationName` extraction (`JsonlRecordParser`) | `!reader.ValueIsEscaped` slices `reader.ValueSpan` directly | `reader.CopyString(unescapeScratch)` into caller `stackalloc byte[600]` | Escaped `<= 600` B, unescaped `1..100` UTF-8 B |
 | `temperature` extraction (`JsonlRecordParser`) | `reader.ValueSpan` slices raw UTF-8 numeric bytes directly | None (numbers never contain JSON escapes) | Mandatory `[-99.9, 99.9]` with 1 fractional digit |
 
@@ -89,6 +89,7 @@ The input and output JSONL streams enforce a strict, compact, fixed-order gramma
 ; --- Output JSONL Stream (Sorted Ascending by Normalized stationName) ---
 ; Beginning of stream: immediate first <output-record> or <eof> when empty (no BOM, no leading EOLs).
 ; Between and after  : always a single LF ("\n") after every <output-record>, ending with <eof>.
+; Output temperatures normalize "-0.0" to "0.0" (negative zero is never emitted).
 <output-stream> ::= <eof>
                   | <output-records> <eof>
 <output-records>::= <output-record> <lf>
@@ -116,7 +117,7 @@ sequenceDiagram
     participant Reader as Utf8JsonReader (stack)
     participant Temp as Measurements.TryParseTenths
 
-    Frame->>Parser: TryParseLine(utf8Line, unescapeScratch)
+    Frame->>Parser: IJsonlLineConsumer (SessionLineConsumer) -> TryParseLine(utf8Line, lineNumber, unescapeScratch)
     Parser->>Parser: Check prefix '{"stationName":"'
     Parser->>Reader: Read StartObject -> PropertyName("stationName") -> String
     alt ValueIsEscaped == false
@@ -163,4 +164,4 @@ Ready-to-use high-level JSON libraries solve a general problem (arbitrary whites
 | Native AOT and trimming | Fully compatible, zero reflection | Requires source-gen context | AOT-safe but allocates | Reflection-heavy, poor Native AOT fit |
 | Trade-off (Con) | Rejects valid JSON with whitespace or reordered keys | Flexible JSON syntax | Flexible JSON syntax | Flexible JSON syntax |
 
-For this assessment, rejecting arbitrary JSON formatting variation is an intentional simplification (`Assumption 002`) that turns per-record parsing into fixed-offset UTF-8 validation with zero GC pressure.
+For this assessment, rejecting arbitrary JSON formatting variation is an intentional simplification (see [assumptions-and-scope-boundaries.md](assumptions-and-scope-boundaries.md)) that turns per-record parsing into fixed-offset UTF-8 validation with zero GC pressure.
