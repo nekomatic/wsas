@@ -40,6 +40,7 @@ public sealed class ClientOptionsResolverTests
         Assert.AreEqual(ClientOptions.DefaultChunkBytes, options.ChunkBytes);
         Assert.AreEqual(7, options.Seed);
         Assert.AreEqual(Timeout.InfiniteTimeSpan, options.Timeout);
+        Assert.IsFalse(options.Metrics);
     }
 
     [TestMethod(DisplayName = "Overrides every JSON config property when explicitly provided via CLI arguments.")]
@@ -193,6 +194,57 @@ public sealed class ClientOptionsResolverTests
 
         Assert.IsFalse(ok);
         Assert.IsNotEmpty(errors);
+    }
+
+    [TestMethod(DisplayName = "Resolves metrics endpoint path from JSON metrics setting and CLI --metrics overrides.")]
+    public void TryResolve_MetricsPrecedenceAndUrlResolution_AppliesExpectedEndpoint()
+    {
+        string defaultMetricsConfig = WriteConfig(
+            """
+            {
+              "url": "http://localhost:5000",
+              "apiKey": "secret",
+              "measurements": "100k",
+              "metrics": false
+            }
+            """);
+
+        Assert.IsTrue(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: defaultMetricsConfig, Metrics: true),
+            out ClientOptions? promoted,
+            out IReadOnlyList<string> promotedErrors,
+            _fs), string.Join("; ", promotedErrors));
+        Assert.IsNotNull(promoted);
+        Assert.IsTrue(promoted.Metrics);
+        Assert.AreEqual("http://localhost:5000/api/weather/aggregate/metrics", promoted.EndpointUri.AbsoluteUri);
+
+        string enabledMetricsConfig = WriteConfig(
+            """
+            {
+              "url": "http://localhost:5000/api/weather/aggregate",
+              "apiKey": "secret",
+              "measurements": "100k",
+              "metrics": true
+            }
+            """);
+
+        Assert.IsTrue(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: enabledMetricsConfig),
+            out ClientOptions? fromJson,
+            out IReadOnlyList<string> jsonErrors,
+            _fs), string.Join("; ", jsonErrors));
+        Assert.IsNotNull(fromJson);
+        Assert.IsTrue(fromJson.Metrics);
+        Assert.AreEqual("http://localhost:5000/api/weather/aggregate/metrics", fromJson.EndpointUri.AbsoluteUri);
+
+        Assert.IsTrue(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: enabledMetricsConfig, Metrics: false),
+            out ClientOptions? overriddenFalse,
+            out IReadOnlyList<string> overrideErrors,
+            _fs), string.Join("; ", overrideErrors));
+        Assert.IsNotNull(overriddenFalse);
+        Assert.IsFalse(overriddenFalse.Metrics);
+        Assert.AreEqual("http://localhost:5000/api/weather/aggregate", overriddenFalse.EndpointUri.AbsoluteUri);
     }
 
     private string WriteConfig(string json)

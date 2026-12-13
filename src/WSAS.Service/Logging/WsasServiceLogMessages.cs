@@ -72,7 +72,7 @@ internal static partial class WsasServiceLogMessages
     [LoggerMessage(
         EventId = 2008,
         Level = LogLevel.Information,
-        Message = "Mapped weather aggregation endpoints (/health, /api/weather/aggregate)")]
+        Message = "Mapped weather aggregation endpoints (/health, /api/weather/aggregate, /api/weather/aggregate/metrics)")]
     public static partial void WeatherEndpointsMapped(ILogger logger);
 
     [LoggerMessage(
@@ -114,4 +114,27 @@ internal static partial class WsasServiceLogMessages
         Level = LogLevel.Information,
         Message = "WSAS.Service stopped")]
     public static partial void ServiceStopped(ILogger logger);
+
+    [LoggerMessage(
+        EventId = 2013,
+        Level = LogLevel.Information,
+        Message = "Request payload started [{CorrelationId}]")]
+    public static partial void RequestPayloadStarted(ILogger logger, string correlationId);
+
+    [LoggerMessage(
+        EventId = 2014,
+        Level = LogLevel.Information,
+        Message = "Request payload delivered [{CorrelationId}]")]
+    public static partial void RequestPayloadDelivered(ILogger logger, string correlationId);
+
+    [LoggerMessage(
+        EventId = 2015,
+        Level = LogLevel.Information,
+        Message = "Request timing metrics [{CorrelationId}]: payloadDeliveryMs={PayloadDeliveryMs:F3}, responseHandlingMs={ResponseHandlingMs:F3}, totalRequestMs={TotalRequestMs:F3}")]
+    public static partial void RequestTimingMetrics(
+        ILogger logger,
+        string correlationId,
+        double payloadDeliveryMs,
+        double responseHandlingMs,
+        double totalRequestMs);
 }

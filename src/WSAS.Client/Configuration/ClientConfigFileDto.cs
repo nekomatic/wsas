@@ -16,4 +16,5 @@ internal sealed class ClientConfigFileDto
     public int? ChunkBytes { get; set; }
     public int? Seed { get; set; }
     public int? TimeoutSeconds { get; set; }
+    public bool? Metrics { get; set; }
 }

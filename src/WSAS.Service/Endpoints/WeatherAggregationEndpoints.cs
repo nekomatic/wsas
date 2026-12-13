@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,9 @@ internal static class WeatherAggregationEndpoints
         app.MapPost("/api/weather/aggregate", HandleAggregateAsync)
             .WithName("AggregateWeatherStations");
 
+        app.MapPost("/api/weather/aggregate/metrics", HandleAggregateWithMetricsAsync)
+            .WithName("AggregateWeatherStationsWithMetrics");
+
         return app;
     }
 
@@ -41,22 +45,44 @@ internal static class WeatherAggregationEndpoints
             httpContext.RequestAborted);
     }
 
-    private static async Task HandleAggregateAsync(HttpContext httpContext)
+    private static Task HandleAggregateAsync(HttpContext httpContext)
+        => HandleAggregateCoreAsync(httpContext, includeResponseMetrics: false);
+
+    private static Task HandleAggregateWithMetricsAsync(HttpContext httpContext)
+        => HandleAggregateCoreAsync(httpContext, includeResponseMetrics: true);
+
+    private static async Task HandleAggregateCoreAsync(HttpContext httpContext, bool includeResponseMetrics)
     {
+        long requestStartTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
         IWeatherAggregatorFactory aggregatorFactory = httpContext.RequestServices.GetRequiredService<IWeatherAggregatorFactory>();
         ILoggerFactory loggerFactory = httpContext.RequestServices.GetRequiredService<ILoggerFactory>();
         ILogger logger = loggerFactory.CreateLogger(typeof(WeatherAggregationEndpoints).FullName!);
         CancellationToken cancellationToken = httpContext.RequestAborted;
         string correlationId = httpContext.TraceIdentifier;
 
-        await using IWeatherAggregator aggregator = aggregatorFactory.Create(correlationId);
+        WsasServiceLogMessages.RequestPayloadStarted(logger, correlationId);
+
+        await using IWeatherAggregator aggregator = includeResponseMetrics
+            ? aggregatorFactory.Create(correlationId, enableMetrics: true)
+            : aggregatorFactory.Create(correlationId);
 
         try
         {
             if (!await IngestStreamAsync(httpContext, aggregator, logger, correlationId, cancellationToken).ConfigureAwait(false))
                 return;
 
-            await CompleteAndWriteResultsAsync(httpContext, aggregator, logger, correlationId, cancellationToken).ConfigureAwait(false);
+            long payloadDeliveredTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
+            WsasServiceLogMessages.RequestPayloadDelivered(logger, correlationId);
+
+            await CompleteAndWriteResultsAsync(
+                httpContext,
+                aggregator,
+                logger,
+                correlationId,
+                includeResponseMetrics,
+                requestStartTicks,
+                payloadDeliveredTicks,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -143,6 +169,9 @@ internal static class WeatherAggregationEndpoints
         IWeatherAggregator aggregator,
         ILogger logger,
         string correlationId,
+        bool includeResponseMetrics,
+        long requestStartTicks,
+        long payloadDeliveredTicks,
         CancellationToken cancellationToken)
     {
         Result<AggregationError, AggregationSummary> completeResult = await aggregator
@@ -169,6 +198,35 @@ internal static class WeatherAggregationEndpoints
             return;
         }
 
+        double payloadDeliveryMs = 0.0;
+        double responseHandlingMs = 0.0;
+        double totalRequestMs = 0.0;
+
+        if (includeResponseMetrics)
+        {
+            long responseWrittenTicks = Stopwatch.GetTimestamp();
+            payloadDeliveryMs = Stopwatch.GetElapsedTime(requestStartTicks, payloadDeliveredTicks).TotalMilliseconds;
+            responseHandlingMs = Stopwatch.GetElapsedTime(payloadDeliveredTicks, responseWrittenTicks).TotalMilliseconds;
+            totalRequestMs = Stopwatch.GetElapsedTime(requestStartTicks, responseWrittenTicks).TotalMilliseconds;
+
+            aggregator.TryGetMetrics(out AggregationMetrics coreMetrics);
+
+            var metricsLine = new AggregateMetricsLine(new AggregateResponseMetrics(
+                correlationId,
+                coreMetrics.RecordsProcessed,
+                coreMetrics.UniqueStations,
+                payloadDeliveryMs,
+                coreMetrics.PayloadWallMs,
+                coreMetrics.ParseAndAccumulateMs,
+                coreMetrics.AvgRecordNs,
+                coreMetrics.ResponseGenerationMs,
+                coreMetrics.TotalSessionMs,
+                responseHandlingMs,
+                totalRequestMs));
+
+            WriteMetricsJsonLine(httpContext.Response.BodyWriter, metricsLine);
+        }
+
         await httpContext.Response.BodyWriter.CompleteAsync().ConfigureAwait(false);
 
         WsasServiceLogMessages.AggregationCompleted(
@@ -176,6 +234,31 @@ internal static class WeatherAggregationEndpoints
             correlationId,
             summary.LinesProcessed,
             summary.UniqueStations);
+
+        if (includeResponseMetrics)
+        {
+            WsasServiceLogMessages.RequestTimingMetrics(
+                logger,
+                correlationId,
+                payloadDeliveryMs,
+                responseHandlingMs,
+                totalRequestMs);
+        }
+    }
+
+    private static void WriteMetricsJsonLine(PipeWriter bodyWriter, AggregateMetricsLine metricsLine)
+    {
+        using (var jsonWriter = new Utf8JsonWriter(bodyWriter))
+        {
+            JsonSerializer.Serialize(
+                jsonWriter,
+                metricsLine,
+                WsasServiceJsonContext.Default.AggregateMetricsLine);
+        }
+
+        Span<byte> newline = bodyWriter.GetSpan(1);
+        newline[0] = (byte)'\n';
+        bodyWriter.Advance(1);
     }
 
     private static Task FailWithAggregationErrorAsync(

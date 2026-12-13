@@ -111,6 +111,8 @@ public sealed class WeatherAggregationLifecycleTests
             results.Add(item);
         }
 
+        Assert.IsFalse(session.TryGetMetrics(out _));
+
         Assert.HasCount(expectedGroups, results);
         for (int i = 0; i < results.Count; i++)
         {
@@ -293,5 +295,83 @@ public sealed class WeatherAggregationLifecycleTests
         }
 
         Assert.AreEqual(0, itemCount);
+    }
+
+    [TestMethod(DisplayName = "Collects computation and response metrics with EventIds 1006, 1007, and 1008 only when metrics are enabled.")]
+    public async Task MetricsEnabledLifecycle_CollectsMetricsAndLogsExpectedSequence()
+    {
+        var loggerFactory = new RecordingLoggerFactory();
+        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
+        await using IWeatherAggregator session = factory.Create("req-metrics-001", enableMetrics: true);
+
+        Assert.IsFalse(session.TryGetMetrics(out _));
+
+        string payload =
+            JsonlPayloadBuilder.MeasurementLine("Hamburg", 12.0) +
+            JsonlPayloadBuilder.MeasurementLine("Berlin", 4.0) +
+            JsonlPayloadBuilder.MeasurementLine("hamburg", 24.0);
+
+        await PushInChunksAsync(session, payload, chunkSize: 32);
+
+        Result<AggregationError, AggregationSummary> complete = await session.CompleteAsync();
+        Assert.IsTrue(complete.TryGetValue(out AggregationSummary summary));
+        Assert.AreEqual(3L, summary.LinesProcessed);
+        Assert.AreEqual(2, summary.UniqueStations);
+
+        Assert.IsTrue(session.TryGetMetrics(out AggregationMetrics computeMetrics));
+        Assert.AreEqual(3L, computeMetrics.RecordsProcessed);
+        Assert.AreEqual(2, computeMetrics.UniqueStations);
+        Assert.IsGreaterThanOrEqualTo(0.0, computeMetrics.PayloadWallMs);
+        Assert.IsGreaterThanOrEqualTo(0.0, computeMetrics.ParseAndAccumulateMs);
+        Assert.IsGreaterThanOrEqualTo(0.0, computeMetrics.AvgRecordNs);
+        Assert.IsNull(computeMetrics.ResponseGenerationMs);
+        Assert.IsNull(computeMetrics.TotalSessionMs);
+
+        var pipe = new Pipe();
+        Assert.IsTrue((await session.WriteResultsAsync(pipe.Writer)).TryGetValue(out _));
+        await pipe.Writer.CompleteAsync();
+
+        Assert.IsTrue(session.TryGetMetrics(out AggregationMetrics fullMetrics));
+        Assert.IsNotNull(fullMetrics.ResponseGenerationMs);
+        Assert.IsNotNull(fullMetrics.TotalSessionMs);
+        Assert.IsGreaterThanOrEqualTo(0.0, fullMetrics.ResponseGenerationMs.Value);
+        Assert.IsGreaterThanOrEqualTo(0.0, fullMetrics.TotalSessionMs.Value);
+
+        // ReSharper disable once DisposeOnUsingVariable
+        await session.DisposeAsync();
+        Assert.IsFalse(session.TryGetMetrics(out _));
+
+        RecordedLogEntry[] entries = loggerFactory.Entries
+            .Where(e => e.Message.Contains("req-metrics-001"))
+            .ToArray();
+        CollectionAssert.AreEqual(new[] { 1000, 1006, 1001, 1007, 1003, 1008, 1004 }, entries.Select(e => e.EventId.Id).ToArray());
+        Assert.AreEqual(LogLevel.Warning, entries.Single(e => e.EventId.Id == 1006).Level);
+    }
+
+    [TestMethod(DisplayName = "Reports zero avgRecordNs on empty metrics-enabled streams and hides metrics after mid-stream faults.")]
+    public async Task MetricsEnabledLifecycle_EmptyAndFaultedSessions_BehavePredictably()
+    {
+        var loggerFactory = new RecordingLoggerFactory();
+        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
+
+        await using (IWeatherAggregator emptySession = factory.Create("req-metrics-empty", enableMetrics: true))
+        {
+            Assert.IsTrue((await emptySession.PushAsync(ReadOnlySequence<byte>.Empty, isCompleted: true)).TryGetValue(out _));
+            Assert.IsTrue((await emptySession.CompleteAsync()).TryGetValue(out _));
+            Assert.IsTrue((await emptySession.WriteResultsAsync(new Pipe().Writer)).TryGetValue(out _));
+            Assert.IsTrue(emptySession.TryGetMetrics(out AggregationMetrics emptyMetrics));
+            Assert.AreEqual(0L, emptyMetrics.RecordsProcessed);
+            Assert.AreEqual(0, emptyMetrics.UniqueStations);
+            Assert.AreEqual(0.0, emptyMetrics.AvgRecordNs);
+            Assert.IsNotNull(emptyMetrics.ResponseGenerationMs);
+            Assert.IsNotNull(emptyMetrics.TotalSessionMs);
+        }
+
+        await using (IWeatherAggregator faultedSession = factory.Create("req-metrics-fault", enableMetrics: true))
+        {
+            ReadOnlySequence<byte> badSeq = StationFixtures.CreateChunkedSequence("{bad}\n", 6);
+            Assert.IsTrue((await faultedSession.PushAsync(badSeq, isCompleted: true)).TryGetError(out _));
+            Assert.IsFalse(faultedSession.TryGetMetrics(out _));
+        }
     }
 }

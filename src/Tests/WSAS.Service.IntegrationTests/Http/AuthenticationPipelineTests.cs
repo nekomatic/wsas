@@ -36,6 +36,12 @@ public sealed class AuthenticationPipelineTests
             counter.Increment();
             return inner.Create(correlationId);
         }
+
+        public IWeatherAggregator Create(string correlationId, bool enableMetrics)
+        {
+            counter.Increment();
+            return inner.Create(correlationId, enableMetrics);
+        }
     }
 
     [TestMethod(DisplayName = "Fails closed at startup in Production when Authentication:ApiKey is empty.")]
@@ -154,6 +160,16 @@ public sealed class AuthenticationPipelineTests
         using HttpResponseMessage response = await client.SendAsync(request);
 
         Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+
+        using var metricsRequest = new HttpRequestMessage(HttpMethod.Post, "/api/weather/aggregate/metrics");
+        metricsRequest.Content = new StringContent(
+            JsonlPayloadBuilder.MeasurementLine(BakedStations.HamburgTitle, 12.0),
+            Encoding.UTF8,
+            "application/x-ndjson");
+        metricsRequest.Headers.Add("X-Api-Key", "invalid-key");
+
+        using HttpResponseMessage metricsResponse = await client.SendAsync(metricsRequest);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, metricsResponse.StatusCode);
         Assert.AreEqual(0, createCounter.Count);
     }
 

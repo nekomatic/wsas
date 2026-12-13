@@ -17,12 +17,13 @@ internal static class ClientOptionsValidator
         int timeoutSeconds,
         [MaybeNullWhen(false)] out ClientOptions options,
         out IReadOnlyList<string> errors,
-        IClientFileSystem? fileSystem = null)
+        IClientFileSystem? fileSystem = null,
+        bool? metricsSetting = null)
     {
         var errorList = new List<string>();
         IClientFileSystem fs = fileSystem ?? SystemClientFileSystem.Instance;
 
-        Uri? endpointUri = ValidateUrl(rawUrl, errorList);
+        Uri? endpointUri = ValidateUrl(rawUrl, metricsSetting, out bool resolvedMetrics, errorList);
         string? apiKey = ValidateApiKey(rawApiKey, errorList);
         string? apiKeyHeader = ValidateApiKeyHeader(rawApiKeyHeader, errorList);
         long measurements = ValidateMeasurements(rawMeasurements, errorList);
@@ -37,13 +38,19 @@ internal static class ClientOptionsValidator
             return false;
         }
 
-        options = new ClientOptions(endpointUri, apiKey, apiKeyHeader, measurements, outputFilePath, chunkBytes, seed, timeout);
+        options = new ClientOptions(endpointUri, apiKey, apiKeyHeader, measurements, outputFilePath, chunkBytes, seed, timeout, resolvedMetrics);
         errors = [];
         return true;
     }
 
-    private static Uri? ValidateUrl(string? rawUrl, List<string> errors)
+    private static Uri? ValidateUrl(
+        string? rawUrl,
+        bool? metricsSetting,
+        out bool resolvedMetrics,
+        List<string> errors)
     {
+        resolvedMetrics = metricsSetting ?? false;
+
         if (string.IsNullOrWhiteSpace(rawUrl))
         {
             errors.Add("Service URL is required (--url or JSON 'url').");
@@ -58,10 +65,38 @@ internal static class ClientOptionsValidator
             return null;
         }
 
-        if (uri.AbsolutePath is "" or "/")
+        string trimmedPath = uri.AbsolutePath.TrimEnd('/');
+        if (trimmedPath.Length == 0)
         {
-            var builder = new UriBuilder(uri) { Path = ClientOptions.DefaultAggregatePath };
+            var builder = new UriBuilder(uri)
+            {
+                Path = resolvedMetrics ? ClientOptions.DefaultAggregateMetricsPath : ClientOptions.DefaultAggregatePath
+            };
             return builder.Uri;
+        }
+
+        if (string.Equals(trimmedPath, ClientOptions.DefaultAggregatePath, StringComparison.OrdinalIgnoreCase))
+        {
+            if (resolvedMetrics)
+            {
+                var builder = new UriBuilder(uri) { Path = ClientOptions.DefaultAggregateMetricsPath };
+                return builder.Uri;
+            }
+
+            return uri;
+        }
+
+        if (string.Equals(trimmedPath, ClientOptions.DefaultAggregateMetricsPath, StringComparison.OrdinalIgnoreCase))
+        {
+            if (metricsSetting == false)
+            {
+                resolvedMetrics = false;
+                var builder = new UriBuilder(uri) { Path = ClientOptions.DefaultAggregatePath };
+                return builder.Uri;
+            }
+
+            resolvedMetrics = true;
+            return uri;
         }
 
         return uri;

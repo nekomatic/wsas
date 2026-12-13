@@ -15,7 +15,8 @@ internal static class ClientCliParser
         OutputFile,
         ChunkBytes,
         Seed,
-        TimeoutSeconds
+        TimeoutSeconds,
+        Metrics
     }
 
     public static ClientCliParseResult Parse(string[] args)
@@ -61,8 +62,26 @@ internal static class ClientCliParser
             if (!seen.Add(kind))
             {
                 errors.Add($"Duplicate option '{name}'. Specify each option at most once on the command line.");
-                if (inlineValue is null && i + 1 < args.Length)
+                if (kind != OptionKind.Metrics && inlineValue is null && i + 1 < args.Length)
                     i++;
+                continue;
+            }
+
+            if (kind == OptionKind.Metrics)
+            {
+                if (inlineValue is null)
+                {
+                    input = input with { Metrics = true };
+                    continue;
+                }
+
+                if (bool.TryParse(inlineValue, out bool parsedMetrics))
+                {
+                    input = input with { Metrics = parsedMetrics };
+                    continue;
+                }
+
+                errors.Add($"Option '{name}' expects a boolean value ('true' or 'false'), got '{inlineValue}'.");
                 continue;
             }
 
@@ -119,6 +138,9 @@ internal static class ClientCliParser
                 return true;
             case "--timeout-seconds":
                 kind = OptionKind.TimeoutSeconds;
+                return true;
+            case "--metrics":
+                kind = OptionKind.Metrics;
                 return true;
             default:
                 kind = default;

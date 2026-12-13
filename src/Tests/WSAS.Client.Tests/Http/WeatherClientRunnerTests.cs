@@ -59,7 +59,9 @@ public sealed class WeatherClientRunnerTests
         Assert.AreEqual(expectedOutput, fs.ReadAllText(outputFile));
         Assert.Contains(Path.GetFullPath(outputDir), fs.Directories);
         Assert.IsEmpty(fs.FindFilesByExtension(".tmp"));
-        Assert.AreEqual(string.Empty, stderr.ToString());
+        string errText = stderr.ToString();
+        Assert.Contains("Round-trip time:", errText);
+        Assert.Contains("12 measurements", errText);
     }
 
     [TestMethod(DisplayName = "Reports ProblemDetails diagnostics to stderr without creating an output file on HTTP error.")]
@@ -101,6 +103,7 @@ public sealed class WeatherClientRunnerTests
         Assert.Contains("InvalidTemperature", errText);
         Assert.Contains("line=7", errText);
         Assert.Contains("corr-12", errText);
+        Assert.DoesNotContain("Round-trip time:", errText);
     }
 
     [TestMethod(DisplayName = "Aborts streaming cleanly, deletes temporary output files, and returns exit code 130 when canceled.")]
@@ -141,6 +144,7 @@ public sealed class WeatherClientRunnerTests
         Assert.IsFalse(fs.FileExists(outputFile));
         Assert.IsEmpty(fs.FindFilesByExtension(".tmp"));
         Assert.HasCount(1, fs.DeletedFiles);
+        Assert.DoesNotContain("Round-trip time:", stderr.ToString());
     }
 
     private sealed class StubHttpMessageHandler(

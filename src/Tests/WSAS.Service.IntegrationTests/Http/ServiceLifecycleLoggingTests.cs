@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -131,5 +132,39 @@ public sealed class ServiceLifecycleLoggingTests
 
         Assert.HasCount(1, exported);
         Assert.AreEqual(typeof(Program), exported[0]);
+    }
+
+    [TestMethod(DisplayName = "Emits boundary logs 2013, 2014, and 2004 on /api/weather/aggregate with zero metric logs.")]
+    public async Task StandardAggregateEndpoint_EmitsBoundaryLogsOnlyWithoutMetrics()
+    {
+        var provider = new RecordingLoggerProvider();
+
+        await using var baseFactory = new WsasWebApplicationFactory(environmentName: "Production");
+        await using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => logging.AddProvider(provider)); });
+
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
+
+        string payload = JsonlPayloadBuilder.Measurements(
+        [
+            (BakedStations.HamburgLower, 12.0),
+            (BakedStations.HamburgUpper, 34.2),
+        ]);
+
+        using HttpResponseMessage response = await client.PostAsync(
+            "/api/weather/aggregate",
+            new StringContent(payload, Encoding.UTF8, "application/x-ndjson"));
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.AreEqual(JsonlPayloadBuilder.AggregateLine("Hamburg", 12.0, 23.1, 34.2), body);
+
+        var entries = provider.Entries.ToArray();
+        int[] requestEvents = entries
+            .Where(e => e.EventId is 2013 or 2014 or 2004)
+            .Select(e => e.EventId)
+            .ToArray();
+        CollectionAssert.AreEqual(new[] { 2013, 2014, 2004 }, requestEvents);
+        Assert.IsFalse(entries.Any(e => e.EventId is 1006 or 1007 or 1008 or 2015), "Standard endpoint must never emit metric logs.");
     }
 }

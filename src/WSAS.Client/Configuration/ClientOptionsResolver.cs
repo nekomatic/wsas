@@ -33,6 +33,7 @@ internal static class ClientOptionsResolver
         int chunkBytes = cliInput.ChunkBytes ?? fileConfig?.ChunkBytes ?? ClientOptions.DefaultChunkBytes;
         int? seed = cliInput.Seed ?? fileConfig?.Seed;
         int timeoutSeconds = cliInput.TimeoutSeconds ?? fileConfig?.TimeoutSeconds ?? ClientOptions.DefaultTimeoutSeconds;
+        bool? metrics = cliInput.Metrics ?? fileConfig?.Metrics;
 
         return ClientOptionsValidator.TryValidate(
             url,
@@ -45,6 +46,7 @@ internal static class ClientOptionsResolver
             timeoutSeconds,
             out options,
             out errors,
-            fileSystem);
+            fileSystem,
+            metrics);
     }
 }

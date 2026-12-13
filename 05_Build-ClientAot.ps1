@@ -126,6 +126,7 @@ try {
         outputFile     = $defaultResultsFile
         chunkBytes     = 65536
         timeoutSeconds = 0
+        metrics        = $false
     }
 
     $configPath = Join-Path $resolvedOutputDir 'client.config.json'

@@ -20,7 +20,8 @@ public sealed class ClientCliParserTests
             "-o", "out.jsonl",
             "-b", "32768",
             "--seed=42",
-            "--timeout-seconds", "120"
+            "--timeout-seconds", "120",
+            "--metrics"
         ];
 
         ClientCliParseResult result = ClientCliParser.Parse(args);
@@ -37,6 +38,19 @@ public sealed class ClientCliParserTests
         Assert.AreEqual(32768, result.Input.ChunkBytes);
         Assert.AreEqual(42, result.Input.Seed);
         Assert.AreEqual(120, result.Input.TimeoutSeconds);
+        Assert.IsTrue(result.Input.Metrics);
+    }
+
+    [TestMethod(DisplayName = "Parses explicit --metrics=true and --metrics=false inline boolean overrides.")]
+    [DataRow("--metrics=true", true)]
+    [DataRow("--metrics=false", false)]
+    public void Parse_MetricsInlineBoolean_SetsExpectedValue(string flag, bool expected)
+    {
+        ClientCliParseResult result = ClientCliParser.Parse([flag, "-n", "10"]);
+
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual(expected, result.Input.Metrics);
+        Assert.AreEqual("10", result.Input.Measurements);
     }
 
     [TestMethod(DisplayName = "Recognizes help and version switches without requiring other options.")]
@@ -68,6 +82,7 @@ public sealed class ClientCliParserTests
         Assert.IsNull(result.Input.ChunkBytes);
         Assert.IsNull(result.Input.Seed);
         Assert.IsNull(result.Input.TimeoutSeconds);
+        Assert.IsNull(result.Input.Metrics);
     }
 
     [TestMethod(DisplayName = "Rejects unknown switches, missing values, positional args, duplicate aliases, and invalid integers.")]
@@ -76,6 +91,8 @@ public sealed class ClientCliParserTests
     [DataRow(new[] { "positional.json" })]
     [DataRow(new[] { "--api-key", "one", "--token", "two" })]
     [DataRow(new[] { "-n", "10", "--count", "20" })]
+    [DataRow(new[] { "--metrics", "--metrics" })]
+    [DataRow(new[] { "--metrics=invalid" })]
     [DataRow(new[] { "--chunk-bytes", "abc" })]
     [DataRow(new[] { "--seed", "12.5" })]
     [DataRow(new[] { "--timeout-seconds", "10s" })]

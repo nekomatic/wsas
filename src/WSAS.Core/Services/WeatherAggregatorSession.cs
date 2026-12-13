@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.IO.Pipelines;
 using Microsoft.Extensions.Logging;
 using WSAS.Common.Abstractions;
@@ -27,12 +28,18 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
     private readonly IJsonlResultWriter _writer;
     private readonly WsasCoreConfigurationSnapshot _options;
     private readonly ILogger _logger;
+    private readonly bool _metricsEnabled;
+    private readonly long _sessionCreatedTimestamp;
 
     private IStationAccumulator? _accumulator;
     private StationAggregateEntry[]? _sortedResults;
     private SessionState _state;
     private long _physicalLineNumber;
     private long _recordsProcessed;
+    private long _parseAndAccumulateTicks;
+    private long _payloadDeliveredTimestamp;
+    private AggregationMetrics _metrics;
+    private bool _hasMetrics;
     private bool _inputCompleted;
     private bool _hasUnconsumedTail;
 
@@ -42,7 +49,8 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         IStationAccumulator accumulator,
         IJsonlResultWriter writer,
         WsasCoreConfigurationSnapshot options,
-        ILogger logger)
+        ILogger logger,
+        bool enableMetrics = false)
     {
         CorrelationId = correlationId;
         _parser = parser;
@@ -50,9 +58,15 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         _writer = writer;
         _options = options;
         _logger = logger;
+        _metricsEnabled = enableMetrics;
         _state = SessionState.AcceptingInput;
 
         WsasCoreLogMessages.SessionCreated(_logger, CorrelationId);
+        if (_metricsEnabled)
+        {
+            _sessionCreatedTimestamp = Stopwatch.GetTimestamp();
+            WsasCoreLogMessages.SessionMetricsEnabledWarning(_logger, CorrelationId);
+        }
     }
 
     public string CorrelationId { get; }
@@ -90,6 +104,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
         try
         {
+            long chunkStart = _metricsEnabled ? Stopwatch.GetTimestamp() : 0;
             Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
             var consumer = new SessionLineConsumer(_parser, _accumulator!);
 
@@ -107,6 +122,16 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             {
                 FaultAndDispose(error);
                 return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(error));
+            }
+
+            if (_metricsEnabled)
+            {
+                long chunkEnd = Stopwatch.GetTimestamp();
+                _parseAndAccumulateTicks += chunkEnd - chunkStart;
+                if (isCompleted)
+                {
+                    _payloadDeliveredTimestamp = chunkEnd;
+                }
             }
 
             if (isCompleted)
@@ -161,6 +186,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
         try
         {
+            long completeStart = _metricsEnabled ? Stopwatch.GetTimestamp() : 0;
             Result<AggregationError, StationAggregateEntry[]> sortedResult = _accumulator!.BuildSortedResults();
             if (!sortedResult.TryGetValue(out StationAggregateEntry[]? entries))
             {
@@ -179,6 +205,40 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
             var summary = new AggregationSummary(_recordsProcessed, entries.Length);
             WsasCoreLogMessages.SessionCompleted(_logger, CorrelationId, summary.LinesProcessed, summary.UniqueStations);
+
+            if (_metricsEnabled)
+            {
+                long completeEnd = Stopwatch.GetTimestamp();
+                if (_payloadDeliveredTimestamp == 0)
+                {
+                    _payloadDeliveredTimestamp = completeStart;
+                }
+
+                double payloadWallMs = Stopwatch.GetElapsedTime(_sessionCreatedTimestamp, completeEnd).TotalMilliseconds;
+                double parseAndAccumulateMs = Stopwatch.GetElapsedTime(0, _parseAndAccumulateTicks).TotalMilliseconds;
+                double avgRecordNs = _recordsProcessed > 0
+                    ? (double)_parseAndAccumulateTicks * 1_000_000_000.0 / Stopwatch.Frequency / _recordsProcessed
+                    : 0.0;
+
+                _metrics = new AggregationMetrics(
+                    _recordsProcessed,
+                    entries.Length,
+                    payloadWallMs,
+                    parseAndAccumulateMs,
+                    avgRecordNs,
+                    ResponseGenerationMs: null,
+                    TotalSessionMs: null);
+                _hasMetrics = true;
+
+                WsasCoreLogMessages.SessionComputationMetrics(
+                    _logger,
+                    CorrelationId,
+                    _recordsProcessed,
+                    payloadWallMs,
+                    parseAndAccumulateMs,
+                    avgRecordNs);
+            }
+
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Ok(summary));
         }
         catch (Exception ex)
@@ -225,6 +285,27 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             }
 
             WsasCoreLogMessages.ResultsWritten(_logger, CorrelationId, _sortedResults.Length);
+
+            if (_metricsEnabled)
+            {
+                long writeEnd = Stopwatch.GetTimestamp();
+                double responseGenerationMs = Stopwatch.GetElapsedTime(_payloadDeliveredTimestamp, writeEnd).TotalMilliseconds;
+                double totalSessionMs = Stopwatch.GetElapsedTime(_sessionCreatedTimestamp, writeEnd).TotalMilliseconds;
+
+                _metrics = _metrics with
+                {
+                    ResponseGenerationMs = responseGenerationMs,
+                    TotalSessionMs = totalSessionMs
+                };
+
+                WsasCoreLogMessages.SessionResponseMetrics(
+                    _logger,
+                    CorrelationId,
+                    _sortedResults.Length,
+                    responseGenerationMs,
+                    totalSessionMs);
+            }
+
             return Result<AggregationError, Unit>.Ok(Unit.Value);
         }
         catch (OperationCanceledException)
@@ -263,6 +344,18 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             new StationResultAsyncEnumerable(this, _sortedResults, cancellationToken));
     }
 
+    public bool TryGetMetrics(out AggregationMetrics metrics)
+    {
+        if (!_metricsEnabled || !_hasMetrics || _state != SessionState.Completed)
+        {
+            metrics = default;
+            return false;
+        }
+
+        metrics = _metrics;
+        return true;
+    }
+
     public void Dispose()
     {
         if (_state == SessionState.Disposed)
@@ -274,6 +367,8 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         _accumulator?.Dispose();
         _accumulator = null;
         _sortedResults = null;
+        _hasMetrics = false;
+        _metrics = default;
         WsasCoreLogMessages.SessionDisposed(_logger, CorrelationId);
     }
 
@@ -323,6 +418,8 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         _accumulator?.Dispose();
         _accumulator = null;
         _sortedResults = null;
+        _hasMetrics = false;
+        _metrics = default;
         WsasCoreLogMessages.SessionFailed(_logger, CorrelationId, error.Code, error.LineNumber, error.Message);
     }
 

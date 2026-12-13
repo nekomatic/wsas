@@ -8,6 +8,7 @@ namespace WSAS.Service.Serialization;
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ProblemDetails))]
 [JsonSerializable(typeof(HealthStatusResponse))]
+[JsonSerializable(typeof(AggregateMetricsLine))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(long))]
 [JsonSerializable(typeof(int))]

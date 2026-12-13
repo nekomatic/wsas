@@ -19,6 +19,8 @@ param(
 
     [switch]$NoOutputFile,
 
+    [switch]$Metrics,
+
     [ValidateNotNullOrEmpty()]
     [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env'),
 
@@ -147,6 +149,9 @@ try {
     if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) {
         $cliArgs.Add('--timeout-seconds')
         $cliArgs.Add($TimeoutSeconds.ToString())
+    }
+    if ($Metrics) {
+        $cliArgs.Add('--metrics')
     }
 
     & $clientExe @cliArgs

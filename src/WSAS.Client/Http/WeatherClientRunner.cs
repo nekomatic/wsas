@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using WSAS.Client.Cli;
 using WSAS.Client.Configuration;
 using WSAS.Client.Data;
@@ -35,6 +37,7 @@ internal static class WeatherClientRunner
             request.Content = content;
             request.Headers.TryAddWithoutValidation(options.ApiKeyHeader, options.ApiKey);
 
+            long roundTripStart = Stopwatch.GetTimestamp();
             using HttpResponseMessage response = await httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
@@ -52,6 +55,13 @@ internal static class WeatherClientRunner
                 .ReadAsStreamAsync(cancellationToken)
                 .ConfigureAwait(false);
             await teeWriter.CopyResponseAsync(responseStream, stdout, cancellationToken).ConfigureAwait(false);
+
+            double roundTripMs = Stopwatch.GetElapsedTime(roundTripStart).TotalMilliseconds;
+            await stderr.WriteLineAsync(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Round-trip time: {roundTripMs:F3} ms ({options.Measurements} measurements)"))
+                .ConfigureAwait(false);
 
             return ExitCodes.Success;
         }

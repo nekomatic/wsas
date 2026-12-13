@@ -1,0 +1,11 @@
+{
+  "url": "http://localhost:8080",
+  "apiKey": "replace-with-your-generated-token",
+  "apiKeyHeader": "X-Api-Key",
+  "measurements": "100k",
+  "outputFile": "./build/output/results-100k-metrics.jsonl",
+  "chunkBytes": 65536,
+  "seed": 42,
+  "timeoutSeconds": 0,
+  "metrics": true
+}

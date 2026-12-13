@@ -9,4 +9,7 @@ public interface IWeatherAggregatorFactory
     IWeatherAggregator Create();
 
     IWeatherAggregator Create(string correlationId);
+
+    IWeatherAggregator Create(string correlationId, bool enableMetrics)
+        => Create(correlationId);
 }

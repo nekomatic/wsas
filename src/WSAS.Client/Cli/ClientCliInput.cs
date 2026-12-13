@@ -9,4 +9,5 @@ internal sealed record ClientCliInput(
     string? OutputFile = null,
     int? ChunkBytes = null,
     int? Seed = null,
-    int? TimeoutSeconds = null);
+    int? TimeoutSeconds = null,
+    bool? Metrics = null);

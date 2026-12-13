@@ -8,10 +8,12 @@ internal sealed record ClientOptions(
     string? OutputFilePath,
     int ChunkBytes,
     int? Seed,
-    TimeSpan Timeout)
+    TimeSpan Timeout,
+    bool Metrics = false)
 {
     public const string DefaultApiKeyHeader = "X-Api-Key";
     public const string DefaultAggregatePath = "/api/weather/aggregate";
+    public const string DefaultAggregateMetricsPath = "/api/weather/aggregate/metrics";
     public const long MinMeasurements = 1L;
     public const long MaxMeasurements = 1_000_000_000L;
     public const int DefaultChunkBytes = 65_536;

@@ -6,8 +6,9 @@ This repository is a **non-production technical test project created as part of 
 
 It implements a streaming **Weather Station Aggregation Service** (`WSAS.Service`, ASP.NET Core on `.NET 10`) and a standalone **Native AOT console test client** (`WSAS.Client` / `WSASClient`, BCL-only with zero NuGet or project dependencies):
 
-- **Ingestion (`POST /api/weather/aggregate`):** Streams up to `1,000,000,000` JSONL (JSON Lines) temperature measurements (`10+ GB`) over HTTP in constant `O(unique stations)` memory.
-- **Authentication:** Protects all API endpoints (`/api/weather/aggregate` and `/health`) with a single configurable API key (`X-Api-Key` header by default) validated in constant time before reading the request body.
+- **Ingestion (`POST /api/weather/aggregate`):** Streams up to `1,000,000,000` JSONL (JSON Lines) temperature measurements (`10+ GB`) over HTTP in constant `O(unique stations)` memory with zero metrics overhead.
+- **Metrics Endpoint (`POST /api/weather/aggregate/metrics`):** Executes the identical streaming aggregation pipeline while collecting, logging, and appending request/computation/response timing metrics as a trailing JSONL line (`{"metrics":{...}}`).
+- **Authentication:** Protects all API endpoints (`/api/weather/aggregate`, `/api/weather/aggregate/metrics`, and `/health`) with a single configurable API key (`X-Api-Key` header by default) validated in constant time before reading the request body.
 - **Aggregation & Normalization:** Aggregates `stationName` case-insensitively, computes exact `min`, `mean`, and `max` temperatures in `[-99.9, 99.9]` with 1 fractional digit, normalizes output station names to Camel Case (preserving spaces and punctuation), and returns sorted JSONL.
 
 ### Solution Structure
@@ -17,11 +18,12 @@ It implements a streaming **Weather Station Aggregation Service** (`WSAS.Service
 | `src/Directory.Packages.props` & `src/nuget.config` | Central Package Management (`ManagePackageVersionsCentrally=true`) and single-source (`nuget.org`) restore configuration governing all projects under `src/`. |
 | `src/WSAS.Common` | Shared value types (`Result<,>`, `Unit`, `AggregationError`, `AggregationSummary`) and streaming abstractions (`IWeatherAggregator`, `IWeatherAggregatorFactory`). |
 | `src/WSAS.Core` | Isolated streaming engine (`WsasCoreFactory`, read-only `IWsasCoreConfiguration` with single-read defensive cloning), `PipeReader` / `ReadOnlySequence<byte>` line framing, compact UTF-8 JSONL parsing, Camel Case normalization, open-addressing hash table, and fixed-point tenths aggregation. |
-| `src/WSAS.Service` | ASP.NET Core Web API hosting `GET /health` and `POST /api/weather/aggregate`, constant-time `X-Api-Key` middleware, host-owned `WsasCoreOptions` / `WsasStreamingOptions` validation, and configurable Kestrel streaming limits (`200 GB` default max request body). |
-| `src/WSAS.Client` | Standalone `.NET 10` Native AOT console client (`WSASClient.exe`), BCL-only (zero NuGet/project dependencies), embedding `src/Resources/stations.txt`, supporting CLI + JSON config with CLI overrides, `k`/`m` count suffixes, `stdout` + file output tee, and graceful `Ctrl+C` / `SIGTERM`. |
+| `src/WSAS.Service` | ASP.NET Core Web API hosting `GET /health`, `POST /api/weather/aggregate`, and `POST /api/weather/aggregate/metrics`, constant-time `X-Api-Key` middleware, host-owned `WsasCoreOptions` / `WsasStreamingOptions` validation, and configurable Kestrel streaming limits (`200 GB` default max request body). |
+| `src/WSAS.Client` | Standalone `.NET 10` Native AOT console client (`WSASClient.exe`), BCL-only (zero NuGet/project dependencies), embedding `src/Resources/stations.txt`, supporting CLI (`--metrics`) + JSON config (`"metrics"`, default `false`) with CLI overrides, `k`/`m` count suffixes, `stdout` + file output tee, `stderr` round-trip timing, and graceful `Ctrl+C` / `SIGTERM`. |
 | `src/Tests/WSAS.Tests` | `MSTest.Sdk` unit tests for `WSAS.Common` and `WSAS.Core`. |
 | `src/Tests/WSAS.Service.IntegrationTests` | HTTP pipeline, authentication, options validation, and real loopback Kestrel `> 30 MB` streaming tests. |
 | `src/Tests/WSAS.Client.Tests` | Isolated `MSTest.Sdk` unit tests for `WSAS.Client` using an in-memory filesystem abstraction (zero project dependencies outside `WSAS.Client`). |
+| `examples/client-configs/` | Ready-to-use `WSASClient` JSON configuration examples with `"metrics": false` and `"metrics": true` across `100k` to `1000m` (`1B`) measurements. |
 | `docker/` | Container build and orchestration files (`Dockerfile`, `Dockerfile.dockerignore`, `docker-compose.yml`). |
 | `*.ps1` (root) | Numbered PowerShell automation scripts (`01_`..`08_`) for port selection, token generation, Docker image/container lifecycle, client AOT build/run, and interactive teardown. |
 
@@ -150,15 +152,19 @@ Publishes `src/WSAS.Client` as a standalone Native AOT executable to `build/clie
 ```powershell
 # Via PowerShell script (reads port from build/runtime/service.env and token from build/secrets/Authentication__ApiKey; writes to stdout + build/output/results.jsonl):
 .\06_Run-Client.ps1 -Measurements 100k
+.\06_Run-Client.ps1 -Measurements 100k -Metrics
 .\06_Run-Client.ps1 -Measurements 10m -Seed 42
 .\06_Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Measurements 1m
+.\06_Run-Client.ps1 -ConfigFile .\examples\client-configs\client.100k.metrics.json -Port 8080 -ApiKey "<token>"
 
 # Or invoke WSASClient.exe directly:
 .\build\client\WSASClient.exe --config .\build\client\client.config.json
-.\build\client\WSASClient.exe -c .\build\client\client.config.json -n 5m -o .\build\output\run-5m.jsonl
+.\build\client\WSASClient.exe -c .\build\client\client.config.json -n 5m --metrics -o .\build\output\run-5m-metrics.jsonl
 .\build\client\WSASClient.exe --url http://localhost:8080 --token "<token>" --measurements 1m --output .\build\output\results.jsonl
 .\build\client\WSASClient.exe --help
 ```
+
+On HTTP `200`, `WSASClient.exe` prints total HTTP round-trip elapsed time to `stderr` (`Round-trip time: <ms> ms (<N> measurements)`) while keeping `stdout` and `--output` strictly pure JSONL.
 
 > [!NOTE]
 > **Example ports:** Port numbers shown in the examples above (`8080` in `--url`, `8090` in Step 4's `-Port` override) are for demonstration only. When following the script workflow, obtain the actual host port (`WSAS_PORT`) from `build/runtime/service.env` generated by `.\01_Find-FreePort.ps1` (`.\05_Build-ClientAot.ps1` and `.\06_Run-Client.ps1` read it automatically).
@@ -254,7 +260,14 @@ dotnet run --project src/WSAS.Client/WSAS.Client.csproj -c Release -- --url http
 ### Send a Direct JSONL Request with `curl.exe`
 
 ```powershell
+# Standard aggregation endpoint (0% metrics overhead)
 curl.exe -sS -X POST http://localhost:8080/api/weather/aggregate `
+  -H "X-Api-Key: replace-with-32-plus-char-ascii-api-key-01234567" `
+  -H "Content-Type: application/x-ndjson; charset=utf-8" `
+  --data-binary "@sample.jsonl"
+
+# Metrics aggregation endpoint (appends trailing {"metrics":{...}} line and logs timing metrics)
+curl.exe -sS -X POST http://localhost:8080/api/weather/aggregate/metrics `
   -H "X-Api-Key: replace-with-32-plus-char-ascii-api-key-01234567" `
   -H "Content-Type: application/x-ndjson; charset=utf-8" `
   --data-binary "@sample.jsonl"
@@ -310,9 +323,9 @@ docker ps -a --filter name=wsas-service
 - **Core & streaming bounds (`Wsas:Core` / `Wsas:Streaming`):** Defaults in `src/WSAS.Service/appsettings.json` configure `InitialCapacity = 1024`, an arbitrary hard cap of `MaxUniqueStations = 100000` (enforced in code without target-platform RAM/CPU/network balancing, well above the `5,000` soft assumption), `MaxLineBytes = 1024`, `RoundingMode = "AwayFromZero"`, `FlushBatchSize = 256`, `MaxRequestBodyBytes = 200000000000` (`200 GB`), `MinRequestBodyBytesPerSecond = 1024`, `MinRequestBodyGracePeriodSeconds = 30`, `RequestHeadersTimeoutSeconds = 30`, `KeepAliveTimeoutSeconds = 130`, and `ShutdownTimeoutSeconds = 120`.
 - **Client configuration precedence:** `CLI flags > JSON config file (--config) > Built-in defaults`. Unknown JSON properties are rejected (`Exit 2`) so typos fail fast.
 
-### Example `client.config.json`
+### Example `client.config.json` & Config Presets
 
-The port in `"url"` (`8080`) is for demonstration only; obtain the actual `WSAS_PORT` from `build/runtime/service.env` generated by `.\01_Find-FreePort.ps1` (automatically synced into `build/client/client.config.json` by `.\05_Build-ClientAot.ps1`):
+The port in `"url"` (`8080`) is for demonstration only; obtain the actual `WSAS_PORT` from `build/runtime/service.env` generated by `.\01_Find-FreePort.ps1` (automatically synced into `build/client/client.config.json` by `.\05_Build-ClientAot.ps1` with `"metrics": false` by default):
 
 ```json
 {
@@ -323,15 +336,44 @@ The port in `"url"` (`8080`) is for demonstration only; obtain the actual `WSAS_
   "outputFile": "./build/output/results.jsonl",
   "chunkBytes": 65536,
   "seed": null,
-  "timeoutSeconds": 0
+  "timeoutSeconds": 0,
+  "metrics": false
 }
 ```
+
+Example enabling metrics (`POST /api/weather/aggregate/metrics`) for `10m` measurements (can be overridden at runtime with `--metrics=false`):
+
+```json
+{
+  "url": "http://localhost:8080",
+  "apiKey": "replace-with-your-generated-token",
+  "apiKeyHeader": "X-Api-Key",
+  "measurements": "10m",
+  "outputFile": "./build/output/results-10m-metrics.jsonl",
+  "chunkBytes": 131072,
+  "seed": null,
+  "timeoutSeconds": 0,
+  "metrics": true
+}
+```
+
+Additional ready-to-use templates are stored in `examples/client-configs/`:
+
+| Config File | Measurements | `"metrics"` | `chunkBytes` | Notes |
+|---|---|---|---|---|
+| `examples/client-configs/client.100k.default.json` | `100k` | `false` | `65536` | Fast smoke run against `/api/weather/aggregate`. |
+| `examples/client-configs/client.100k.metrics.json` | `100k` | `true` | `65536` | Deterministic (`"seed": 42`) smoke run with metrics. |
+| `examples/client-configs/client.1m.default.json` | `1m` | `false` | `65536` | Medium run without metrics. |
+| `examples/client-configs/client.10m.metrics.json` | `10m` | `true` | `131072` | 10M-row throughput & latency telemetry run. |
+| `examples/client-configs/client.100m.default.json` | `100m` | `false` | `262144` | 100M-row baseline fast-path run. |
+| `examples/client-configs/client.1000m.default.json` | `1000m` | `false` | `262144` | Full 1B-row (`1000m`) baseline run without metrics. |
+| `examples/client-configs/client.1000m.metrics.json` | `1000m` | `true` | `262144` | Full 1B-row (`1000m`) scale run with metrics enabled. |
 
 ### `WSASClient` Exit Codes
 
 | Exit Code | Meaning |
 |---|---|
-| `0` | Success (HTTP `200`, JSONL written to `stdout` and optional output file). |
+| `0` | Success (HTTP `200`, JSONL written to `stdout` and optional output file; round-trip time printed to `stderr`). |
 | `1` | Runtime / HTTP / service / I/O error (`ProblemDetails` printed to `stderr`; no output file written). |
 | `2` | CLI syntax, JSON config format, unknown property, missing required field, or out-of-bounds value. |
 | `130` | Graceful cancellation via `Ctrl+C` (`SIGINT`) or `SIGTERM` (temp output cleaned up). |
@@ -356,6 +398,17 @@ The port in `"url"` (`8080`) is for demonstration only; obtain the actual `WSAS_
 {"stationName":"Bulawayo","min":8.9,"mean":8.9,"max":8.9}
 {"stationName":"Hamburg","min":12.0,"mean":23.1,"max":34.2}
 {"stationName":"St. John's","min":-2.5,"mean":2.5,"max":7.5}
+```
+
+### Metrics Response (`POST /api/weather/aggregate/metrics`, `200 OK`)
+
+Returns the identical sorted station lines followed by one trailing metrics JSONL line:
+
+```json
+{"stationName":"Bulawayo","min":8.9,"mean":8.9,"max":8.9}
+{"stationName":"Hamburg","min":12.0,"mean":23.1,"max":34.2}
+{"stationName":"St. John's","min":-2.5,"mean":2.5,"max":7.5}
+{"metrics":{"correlationId":"0HN...","recordsProcessed":5,"uniqueStations":3,"payloadDeliveryMs":0.421,"payloadWallMs":0.390,"parseAndAccumulateMs":0.082,"avgRecordNs":16400.0,"responseGenerationMs":0.115,"totalSessionMs":0.505,"responseHandlingMs":0.132,"totalRequestMs":0.553}}
 ```
 
 ### Error Response Example (`401 Unauthorized` / `400 Bad Request`, `application/problem+json`)
@@ -389,7 +442,11 @@ The port in `"url"` (`8080`) is for demonstration only; obtain the actual `WSAS_
 
 ## 10. Container Logging & Observability
 
-`WSAS.Service` and `WSAS.Core` emit compile-time source-generated `[LoggerMessage]` events (`EventId` `1000..1005` and `2000..2012`) **only at lifecycle and request boundaries** (startup/shutdown, auth failures, aggregation completion/abort/error), never per input measurement line and never logging configured or caller-supplied API keys:
+`WSAS.Service` and `WSAS.Core` emit compile-time source-generated `[LoggerMessage]` events (`EventId` `1000..1008` and `2000..2015`) **only at lifecycle, chunk/session, and request boundaries** (startup/shutdown, auth failures, aggregation completion/abort/error), never per input measurement line and never logging configured or caller-supplied API keys:
+
+- **Strict endpoint-driven metrics isolation:**
+  - `POST /api/weather/aggregate` emits only `O(1)` boundary logs (`2013` `RequestPayloadStarted`, `2014` `RequestPayloadDelivered`, `2004` `AggregationCompleted`, plus Core `1000..1004`), collects **zero metrics**, and incurs **0% timing overhead**.
+  - `POST /api/weather/aggregate/metrics` additionally emits `1006` (`Warning`: throughput-degradation notice when metrics collection is active), `1007` (`SessionComputationMetrics`), `1008` (`SessionResponseMetrics`), and `2015` (`RequestTimingMetrics`), all tagged with `CorrelationId`.
 
 - **12-Factor delivery (`stdout`):** Inside the container, all log levels write chronologically to `stdout` (`Logging:Console:LogToStandardErrorThreshold = None`) with zero local rolling log files inside the container image and zero third-party logging dependencies.
 - **Docker log rotation:** `docker/docker-compose.yml` configures Docker's `json-file` logging driver with `max-size: "10m"` and `max-file: "3"` (capped at 30 MB per container).

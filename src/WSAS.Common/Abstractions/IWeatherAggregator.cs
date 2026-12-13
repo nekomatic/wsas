@@ -29,4 +29,10 @@ public interface IWeatherAggregator : IAsyncDisposable, IDisposable
 
     Result<AggregationError, IAsyncEnumerable<StationAggregateResult>> TryReadResults(
         CancellationToken cancellationToken = default);
+
+    bool TryGetMetrics(out AggregationMetrics metrics)
+    {
+        metrics = default;
+        return false;
+    }
 }

@@ -30,12 +30,15 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
     }
 
     public IWeatherAggregator Create()
-        => CreateCore(NextCorrelationId());
+        => CreateCore(NextCorrelationId(), enableMetrics: false);
 
     public IWeatherAggregator Create(string correlationId)
-        => CreateCore(string.IsNullOrWhiteSpace(correlationId) ? NextCorrelationId() : correlationId);
+        => CreateCore(string.IsNullOrWhiteSpace(correlationId) ? NextCorrelationId() : correlationId, enableMetrics: false);
 
-    private IWeatherAggregator CreateCore(string effectiveCorrelationId)
+    public IWeatherAggregator Create(string correlationId, bool enableMetrics)
+        => CreateCore(string.IsNullOrWhiteSpace(correlationId) ? NextCorrelationId() : correlationId, enableMetrics);
+
+    private IWeatherAggregator CreateCore(string effectiveCorrelationId, bool enableMetrics)
     {
         IStationAccumulator accumulator = _accumulatorFactory.Create();
         return new WeatherAggregatorSession(
@@ -44,7 +47,8 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
             accumulator,
             _writer,
             _options,
-            _sessionLogger);
+            _sessionLogger,
+            enableMetrics);
     }
 
     private string NextCorrelationId()
