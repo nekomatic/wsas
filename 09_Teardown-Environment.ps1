@@ -27,7 +27,7 @@ function Invoke-DockerStreaming([string[]]$DockerArgs) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & docker @DockerArgs
+        & docker @DockerArgs | Out-Host
         return $LASTEXITCODE
     }
     finally {
@@ -287,7 +287,7 @@ try {
                 Remove-Item -LiteralPath $f.FullName -Force
             }
             catch {
-                throw "Failed to remove file '$($f.FullName)': $($_.Exception.Message). Close any running WSASClient.exe or open files in 'build\' and re-run .\08_Teardown-Environment.ps1."
+                throw "Failed to remove file '$($f.FullName)': $($_.Exception.Message). Close any running WSASClient.exe or open files in 'build\' and re-run .\09_Teardown-Environment.ps1."
             }
         }
     }
@@ -301,7 +301,7 @@ try {
                 Remove-Item -LiteralPath $d.FullName -Recurse -Force
             }
             catch {
-                throw "Failed to remove directory '$($d.FullName)': $($_.Exception.Message). Close any running WSASClient.exe or open files in 'build\' and re-run .\08_Teardown-Environment.ps1."
+                throw "Failed to remove directory '$($d.FullName)': $($_.Exception.Message). Close any running WSASClient.exe or open files in 'build\' and re-run .\09_Teardown-Environment.ps1."
             }
         }
     }

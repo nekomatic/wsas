@@ -25,7 +25,7 @@ It implements a streaming **Weather Station Aggregation Service** (`WSAS.Service
 | `src/Tests/WSAS.Client.Tests` | Isolated `MSTest.Sdk` unit tests for `WSAS.Client` using an in-memory filesystem abstraction (zero project dependencies outside `WSAS.Client`). |
 | `examples/client-configs/` | Ready-to-use `WSASClient` JSON configuration examples with `"metrics": false` and `"metrics": true` across `100k` to `1000m` (`1B`) measurements. |
 | `docker/` | Container build and orchestration files (`Dockerfile`, `Dockerfile.dockerignore`, `docker-compose.yml`). |
-| `*.ps1` (root) | Numbered PowerShell automation scripts (`01_`..`08_`) for port selection, token generation, Docker image/container lifecycle, client AOT build/run, and interactive teardown. |
+| `*.ps1` (root) | Numbered PowerShell automation scripts (`01_`..`09_`) for port selection, token generation, Docker image/container lifecycle, client AOT build/run (single & concurrent), log collection, and interactive teardown. |
 
 ### Generated `build/` Layout (Gitignored & Dockerignored)
 
@@ -39,9 +39,9 @@ build/
     WSASClient.exe                 # Native AOT standalone executable
     client.config.json             # Ready-to-run JSON config synced from service.env and secrets
   output/
-    results.jsonl                  # Default saved JSONL output file from client runs
+    results.jsonl                  # Default saved JSONL output file (or results_<timestamp>_<index>.jsonl for concurrent runs)
   logs/
-    wsas-service.log               # Optional host-exported container log file
+    wsas-service_<timestamp>.log   # Host-exported container log files (via 07_ or auto-saved on stop by 08_)
 ```
 
 ---
@@ -93,7 +93,7 @@ Because this is a non-production technical assessment, the implementation relies
 ## 3. Prerequisites
 
 - **Operating System:** Windows 10 or Windows 11 (x64).
-- **PowerShell:** PowerShell 7+ (`pwsh`, recommended) or built-in Windows PowerShell `5.1` (all root `01_`..`08_` `*.ps1` scripts support both). All scripts report precondition/operational failures as concise `ERROR:` lines with exit code `1` (without raw PowerShell stack traces), and use exit code `0` for informational no-op states (`04_` already running, `07_` not running, `08_` nothing to remove or cancelled).
+- **PowerShell:** PowerShell 7+ (`pwsh`, recommended) or built-in Windows PowerShell `5.1` (all root `01_`..`09_` `*.ps1` scripts support both). All scripts report precondition/operational failures as concise `ERROR:` lines with exit code `1` (without raw PowerShell stack traces), and use exit code `0` for informational no-op states (`04_` already running, `07_` no container found, `08_` not running, `09_` nothing to remove or cancelled).
 - **Docker Desktop for Windows:** Installed, running in **Linux containers** mode, with **Docker Compose v2+** (`docker compose`) on `PATH`.
 - **.NET 10+ SDK:** Required for building, testing, running locally, and publishing `WSASClient`.
 - **Visual Studio 2022 / Build Tools C++ Desktop Development Workload:** Required only when compiling `WSAS.Client` with Native AOT (`PublishAot=true`) on Windows. Running `WSAS.Client` via `dotnet run` or running only containerized `WSAS.Service` does not require local C++ build tools.
@@ -149,13 +149,28 @@ Publishes `src/WSAS.Client` as a standalone Native AOT executable to `build/clie
 
 ### Step 6: Run the Test Client
 
+`.\06_Run-Client.ps1` passes all client CLI options through to `WSASClient.exe` (including `-Metrics`, `-DisableMeasurementsCountCheck`, `0` or `> 1000m` measurement counts, and raw trailing CLI options) and supports running up to `10` concurrent instances via `-Instances <1..10>`:
+
+- **Single instance (`-Instances 1`, default):** Uses the configured filename directly (e.g. `build/output/results.jsonl` or `outputFile` from `-ConfigFile`) and streams directly to the console.
+- **Concurrent instances (`-Instances 2..10`):** Runs all instances concurrently with identical settings, captures each instance's `stdout` and `stderr` without interleaving, and prints each instance sequentially (`Instance 0`..`N-1`) upon completion. When file output is enabled, it resolves the target directory and base filename from CLI (`-OutputFile` / `-o` / `--output`) if provided, otherwise from `-ConfigFile`'s `outputFile` (or `build/output/results.jsonl` when no config file is used), and passes `--output <dir>/<stem>_<yyyyMMdd_HHmmss>_<index><ext>` (using the script start timestamp and zero-based index) to each instance.
+- **`-NoOutputFile` with `-ConfigFile`:** Because `WSASClient.exe` has no flag to unset a JSON config's `outputFile`, concurrent runs (`-Instances > 1`) fail fast if `-NoOutputFile` is combined with a config that defines a non-empty `outputFile` (omit `-NoOutputFile` for unique per-instance files, or set `"outputFile": null` in the config).
+
 ```powershell
-# Via PowerShell script (reads port from build/runtime/service.env and token from build/secrets/Authentication__ApiKey; writes to stdout + build/output/results.jsonl):
+# Single-instance runs (reads port from build/runtime/service.env and token from build/secrets/Authentication__ApiKey):
 .\06_Run-Client.ps1 -Measurements 100k
 .\06_Run-Client.ps1 -Measurements 100k -Metrics
+.\06_Run-Client.ps1 -Measurements 0 -DisableMeasurementsCountCheck
 .\06_Run-Client.ps1 -Measurements 10m -Seed 42
 .\06_Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Measurements 1m
 .\06_Run-Client.ps1 -ConfigFile .\examples\client-configs\client.100k.metrics.json -Port 8080 -ApiKey "<token>"
+
+# Concurrent runs (-Instances 2..10): outputs printed sequentially, unique files <stem>_<yyyyMMdd_HHmmss>_<index><ext>:
+.\06_Run-Client.ps1 -Measurements 100k -Instances 4 -Metrics
+.\06_Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Measurements 1m -Instances 3
+.\06_Run-Client.ps1 -ConfigFile .\build\client\client.config.json -OutputFile .\build\output\batch.jsonl -Instances 3
+
+# Raw pass-through CLI arguments (after `--` if passing switches directly to WSASClient.exe):
+.\06_Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Instances 2 -- --output .\build\output\custom.jsonl --measurements 0 --disable-measurements-count-check
 
 # Or invoke WSASClient.exe directly:
 .\build\client\WSASClient.exe --config .\build\client\client.config.json
@@ -273,6 +288,18 @@ curl.exe -sS -X POST http://localhost:8080/api/weather/aggregate/metrics `
   --data-binary "@sample.jsonl"
 ```
 
+### Step 7: Collect Service Container Logs to Host Filesystem (Optional)
+Exports `wsas-service` logs (running or exited) from Docker to `build/logs/wsas-service_<yyyyMMdd_HHmmss>.log` (`exit 0` with an informational notice if no container exists):
+
+```powershell
+# Snapshot all buffered container logs into build/logs/wsas-service_<timestamp>.log:
+.\07_Collect-ServiceLogs.ps1
+
+# Optional flags (-Follow streams live to console and file; supports -Tail, -Since, -Timestamps, -OutputFile):
+.\07_Collect-ServiceLogs.ps1 -Follow
+.\07_Collect-ServiceLogs.ps1 -Tail 200 -Timestamps -OutputFile .\build\logs\recent.log
+```
+
 ---
 
 ## 6. Stopping & Full Teardown
@@ -283,8 +310,10 @@ curl.exe -sS -X POST http://localhost:8080/api/weather/aggregate/metrics `
 # Local non-Docker `dotnet run`: press Ctrl+C in the terminal hosting WSAS.Service
 
 # Container started via .\04_Start-ServiceContainer.ps1 or docker compose
-# (prints an informational notice and exits 0 if no running container is detected):
-.\07_Stop-ServiceContainer.ps1
+# (auto-exports logs to build/logs/wsas-service_<timestamp>.log before removal unless -SkipLogs is passed;
+#  prints an informational notice and exits 0 if no running container is detected):
+.\08_Stop-ServiceContainer.ps1
+.\08_Stop-ServiceContainer.ps1 -SkipLogs
 # Or raw Docker Compose:
 docker compose -f docker/docker-compose.yml down --remove-orphans
 
@@ -294,14 +323,14 @@ docker stop wsas-service
 
 ### Full Cleanup (Container, Local Image & Generated Artifacts)
 
-Use `.\08_Teardown-Environment.ps1` for an interactive teardown. It first detects and lists all items that will be removed (running or stopped `wsas-service` container, `wsas_default` network, `wsas-service:local` image, and files/subdirectories inside `build/`), explicitly notes that `build\.gitkeep` is preserved, and prompts for `[y/N]` confirmation (or exits `0` immediately if nothing is present). If Docker Desktop is unreachable, it emits a warning and still offers to clean `build/`.
+Use `.\09_Teardown-Environment.ps1` for an interactive teardown. It first detects and lists all items that will be removed (running or stopped `wsas-service` container, `wsas_default` network, `wsas-service:local` image, and files/subdirectories inside `build/` including `build/logs/`), explicitly notes that `build\.gitkeep` is preserved, and prompts for `[y/N]` confirmation (or exits `0` immediately if nothing is present). If Docker Desktop is unreachable, it emits a warning and still offers to clean `build/`.
 
 ```powershell
 # Recommended interactive teardown (lists targets, preserves build\.gitkeep, prompts [y/N]):
-.\08_Teardown-Environment.ps1
+.\09_Teardown-Environment.ps1
 
 # Non-interactive teardown (skip prompt):
-.\08_Teardown-Environment.ps1 -Force
+.\09_Teardown-Environment.ps1 -Force
 
 # Or manual CLI cleanup:
 docker compose -f docker/docker-compose.yml down --rmi local --remove-orphans
@@ -462,10 +491,16 @@ Returns the identical sorted station lines followed by one trailing metrics JSON
 - **Inspecting or exporting logs on Windows host:**
 
   ```powershell
+  # Via PowerShell helper script (writes UTF-8 log to build/logs/wsas-service_<timestamp>.log):
+  .\07_Collect-ServiceLogs.ps1
+  .\07_Collect-ServiceLogs.ps1 -Follow
+
+  # Note: .\08_Stop-ServiceContainer.ps1 also automatically saves container logs to build/logs/
+  # before stopping/removing the container (pass -SkipLogs to opt out).
+
+  # Or raw Docker CLI:
   docker logs -f wsas-service
   docker stats wsas-service
-
-  # Optional export to build/logs/:
   New-Item -ItemType Directory -Path build\logs -Force | Out-Null
   docker logs wsas-service > build\logs\wsas-service.log
   ```

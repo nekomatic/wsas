@@ -155,7 +155,7 @@ try {
         throw "Failed to query running Docker containers (exit code $($runningResult.ExitCode))."
     }
     if (-not [string]::IsNullOrWhiteSpace($runningResult.Output)) {
-        Write-Host "Service container 'wsas-service' is already running. Run .\07_Stop-ServiceContainer.ps1 first if you want to restart it." -ForegroundColor Yellow
+        Write-Host "Service container 'wsas-service' is already running. Run .\08_Stop-ServiceContainer.ps1 first if you want to restart it." -ForegroundColor Yellow
         $overrideFlags = @('Port', 'ApiKey', 'Foreground', 'LogLevel', 'LogFormat') | Where-Object { $PSBoundParameters.ContainsKey($_) }
         if (@($overrideFlags).Count -gt 0) {
             $flagList = ($overrideFlags | ForEach-Object { "-$_" }) -join ', '
@@ -167,7 +167,7 @@ try {
     $existingStopped = Invoke-DockerQuiet -DockerArgs @('ps', '-a', '--filter', 'name=^/wsas-service$', '--format', '{{.Label "com.docker.compose.project"}}')
     if ($existingStopped.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($existingStopped.Output)) {
         if ($existingStopped.Output -ne 'wsas') {
-            throw "A non-Compose container named 'wsas-service' already exists. Remove it with 'docker rm wsas-service' or '.\08_Teardown-Environment.ps1' first."
+            throw "A non-Compose container named 'wsas-service' already exists. Remove it with 'docker rm wsas-service' or '.\09_Teardown-Environment.ps1' first."
         }
     }
 
@@ -287,8 +287,8 @@ try {
         else {
             Write-Host "Container 'wsas-service' is healthy at http://localhost:$effectivePort" -ForegroundColor Green
             Write-Host "Aggregate endpoint : http://localhost:$effectivePort/api/weather/aggregate"
-            Write-Host "Logging            : stdout ($LogFormat, level=$LogLevel) -> docker logs -f wsas-service"
-            Write-Host 'Stop container     : .\07_Stop-ServiceContainer.ps1  (or: docker compose -f docker/docker-compose.yml down)'
+            Write-Host "Logging            : stdout ($LogFormat, level=$LogLevel) -> .\07_Collect-ServiceLogs.ps1 -Follow"
+            Write-Host 'Stop container     : .\08_Stop-ServiceContainer.ps1  (or: docker compose -f docker/docker-compose.yml down)'
         }
     }
 

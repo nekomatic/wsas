@@ -1,5 +1,10 @@
 [CmdletBinding()]
-param()
+param(
+    [switch]$SkipLogs,
+
+    [ValidateNotNullOrEmpty()]
+    [string]$LogsDir = (Join-Path $PSScriptRoot 'build\logs')
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -18,7 +23,56 @@ function Invoke-DockerQuiet([string[]]$DockerArgs) {
     }
 }
 
+function Export-ContainerLogs([string]$ContainerName, [string]$TargetDirectory) {
+    if (Test-Path -LiteralPath $TargetDirectory -PathType Leaf) {
+        throw "LogsDir '$TargetDirectory' points to a file, not a directory."
+    }
+    if (-not (Test-Path -LiteralPath $TargetDirectory)) {
+        New-Item -ItemType Directory -Path $TargetDirectory -Force | Out-Null
+    }
+
+    $ts = (Get-Date).ToString('yyyyMMdd_HHmmss', [System.Globalization.CultureInfo]::InvariantCulture)
+    $logFile = Join-Path $TargetDirectory "wsas-service_${ts}.log"
+
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $prevConsoleEnc = [Console]::OutputEncoding
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        $rawItems = & docker logs $ContainerName 2>&1
+        $dockerExit = $LASTEXITCODE
+        foreach ($item in $rawItems) {
+            $text = if ($item -is [System.Management.Automation.ErrorRecord]) {
+                $item.Exception.Message
+            }
+            else {
+                [string]$item
+            }
+            $lines.Add($text)
+        }
+    }
+    finally {
+        [Console]::OutputEncoding = $prevConsoleEnc
+        $ErrorActionPreference = $prevEap
+    }
+
+    if ($dockerExit -ne 0) {
+        throw "docker logs failed with exit code $dockerExit."
+    }
+
+    [System.IO.File]::WriteAllLines($logFile, $lines, (New-Object System.Text.UTF8Encoding($false)))
+    return @{
+        Path  = $logFile
+        Count = $lines.Count
+    }
+}
+
 try {
+    if ([string]::IsNullOrWhiteSpace($LogsDir)) {
+        throw 'LogsDir path cannot be empty.'
+    }
+
     $composeFile = Join-Path $PSScriptRoot 'docker\docker-compose.yml'
     if (-not (Test-Path -LiteralPath $composeFile -PathType Leaf)) {
         throw "docker-compose.yml not found at '$composeFile'."
@@ -51,6 +105,16 @@ try {
     if ([string]::IsNullOrWhiteSpace($runningCompose.Output) -and [string]::IsNullOrWhiteSpace($runningByName.Output)) {
         Write-Host "No running service container ('wsas-service') detected." -ForegroundColor Yellow
         exit 0
+    }
+
+    if (-not $SkipLogs) {
+        try {
+            $exported = Export-ContainerLogs -ContainerName 'wsas-service' -TargetDirectory $LogsDir
+            Write-Host "Saved $($exported.Count) log line(s) to '$($exported.Path)'." -ForegroundColor Cyan
+        }
+        catch {
+            Write-Warning "Failed to export container logs before stopping: $($_.Exception.Message)"
+        }
     }
 
     if (-not [string]::IsNullOrWhiteSpace($runningCompose.Output)) {
