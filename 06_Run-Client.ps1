@@ -21,6 +21,8 @@ param(
 
     [switch]$Metrics,
 
+    [switch]$DisableMeasurementsCountCheck,
+
     [ValidateNotNullOrEmpty()]
     [string]$EnvFile = (Join-Path $PSScriptRoot 'build\runtime\service.env'),
 
@@ -152,6 +154,9 @@ try {
     }
     if ($Metrics) {
         $cliArgs.Add('--metrics')
+    }
+    if ($DisableMeasurementsCountCheck) {
+        $cliArgs.Add('--disable-measurements-count-check')
     }
 
     & $clientExe @cliArgs

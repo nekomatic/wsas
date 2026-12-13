@@ -16,7 +16,8 @@ internal static class ClientCliParser
         ChunkBytes,
         Seed,
         TimeoutSeconds,
-        Metrics
+        Metrics,
+        DisableMeasurementsCountCheck
     }
 
     public static ClientCliParseResult Parse(string[] args)
@@ -62,26 +63,23 @@ internal static class ClientCliParser
             if (!seen.Add(kind))
             {
                 errors.Add($"Duplicate option '{name}'. Specify each option at most once on the command line.");
-                if (kind != OptionKind.Metrics && inlineValue is null && i + 1 < args.Length)
+                if (!IsBooleanFlagOption(kind) && inlineValue is null && i + 1 < args.Length)
                     i++;
                 continue;
             }
 
-            if (kind == OptionKind.Metrics)
+            if (IsBooleanFlagOption(kind))
             {
-                if (inlineValue is null)
+                if (TryParseBooleanFlag(name, inlineValue, errors, out bool flagValue))
                 {
-                    input = input with { Metrics = true };
-                    continue;
+                    input = kind switch
+                    {
+                        OptionKind.Metrics => input with { Metrics = flagValue },
+                        OptionKind.DisableMeasurementsCountCheck => input with { DisableMeasurementsCountCheck = flagValue },
+                        _ => input
+                    };
                 }
 
-                if (bool.TryParse(inlineValue, out bool parsedMetrics))
-                {
-                    input = input with { Metrics = parsedMetrics };
-                    continue;
-                }
-
-                errors.Add($"Option '{name}' expects a boolean value ('true' or 'false'), got '{inlineValue}'.");
                 continue;
             }
 
@@ -142,6 +140,9 @@ internal static class ClientCliParser
             case "--metrics":
                 kind = OptionKind.Metrics;
                 return true;
+            case "--disable-measurements-count-check":
+                kind = OptionKind.DisableMeasurementsCountCheck;
+                return true;
             default:
                 kind = default;
                 return false;
@@ -199,6 +200,24 @@ internal static class ClientCliParser
             return true;
 
         errors.Add($"Option '{optionName}' expects a 32-bit integer value, got '{rawValue}'.");
+        return false;
+    }
+
+    private static bool IsBooleanFlagOption(OptionKind kind) =>
+        kind is OptionKind.Metrics or OptionKind.DisableMeasurementsCountCheck;
+
+    private static bool TryParseBooleanFlag(string optionName, string? inlineValue, List<string> errors, out bool value)
+    {
+        if (inlineValue is null)
+        {
+            value = true;
+            return true;
+        }
+
+        if (bool.TryParse(inlineValue, out value))
+            return true;
+
+        errors.Add($"Option '{optionName}' expects a boolean value ('true' or 'false'), got '{inlineValue}'.");
         return false;
     }
 }

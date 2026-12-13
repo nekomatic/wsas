@@ -12,6 +12,7 @@ public sealed class WsasErrorHttpMapperTests
     [DataRow(AggregationErrorCode.InvalidStationName, StatusCodes.Status400BadRequest)]
     [DataRow(AggregationErrorCode.InvalidTemperature, StatusCodes.Status400BadRequest)]
     [DataRow(AggregationErrorCode.LineTooLong, StatusCodes.Status413PayloadTooLarge)]
+    [DataRow(AggregationErrorCode.RecordLimitExceeded, StatusCodes.Status413PayloadTooLarge)]
     [DataRow(AggregationErrorCode.StationCapacityExceeded, StatusCodes.Status422UnprocessableEntity)]
     [DataRow(AggregationErrorCode.Canceled, WsasErrorHttpMapper.ClientClosedRequestStatusCode)]
     [DataRow(AggregationErrorCode.InvalidState, StatusCodes.Status500InternalServerError)]

@@ -374,4 +374,40 @@ public sealed class WeatherAggregationLifecycleTests
             Assert.IsFalse(faultedSession.TryGetMetrics(out _));
         }
     }
+
+    [TestMethod(DisplayName = "Faults session immediately with RecordLimitExceeded, disposes accumulator, and logs EventId 1002 when MaxRecords is exceeded.")]
+    public async Task MaxRecordsExceeded_FaultsSessionDisposesAccumulatorAndLogs1002()
+    {
+        var loggerFactory = new RecordingLoggerFactory();
+        (IWeatherAggregatorFactory factory, TrackingStationAccumulatorFactory trackingFactory) = CreateTrackedFactory(
+            new WsasCoreConfigurationSnapshot(maxRecords: 2),
+            loggerFactory);
+
+        await using IWeatherAggregator session = factory.Create("req-max-records");
+        TrackingStationAccumulator tracked = trackingFactory.Created.Single();
+
+        string payload =
+            JsonlPayloadBuilder.MeasurementLine("Hamburg", 12.0) +
+            JsonlPayloadBuilder.MeasurementLine("Berlin", 4.0) +
+            JsonlPayloadBuilder.MeasurementLine("Oslo", 1.0);
+
+        ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(payload, 20);
+        Assert.IsTrue((await session.PushAsync(seq, isCompleted: true)).TryGetError(out AggregationError err));
+        Assert.AreEqual(AggregationErrorCode.RecordLimitExceeded, err.Code);
+        Assert.AreEqual(3L, err.LineNumber);
+        Assert.AreEqual(1, tracked.DisposeCount);
+
+        Assert.IsTrue((await session.CompleteAsync()).TryGetError(out AggregationError postFaultErr));
+        Assert.AreEqual(AggregationErrorCode.InvalidState, postFaultErr.Code);
+
+        // ReSharper disable once DisposeOnUsingVariable
+        await session.DisposeAsync();
+        Assert.AreEqual(1, tracked.DisposeCount);
+
+        int[] eventIds = loggerFactory.Entries
+            .Where(e => e.Message.Contains("req-max-records"))
+            .Select(e => e.EventId.Id)
+            .ToArray();
+        CollectionAssert.AreEqual(new[] { 1000, 1002, 1004 }, eventIds);
+    }
 }

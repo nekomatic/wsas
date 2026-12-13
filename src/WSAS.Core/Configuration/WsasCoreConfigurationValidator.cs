@@ -38,6 +38,12 @@ internal static class WsasCoreConfigurationValidator
             return false;
         }
 
+        if (configuration.MaxRecords <= 0 || configuration.MaxRecords > IWsasCoreConfiguration.DefaultMaxRecords)
+        {
+            error = $"MaxRecords ({configuration.MaxRecords}) must be between 1 and {IWsasCoreConfiguration.DefaultMaxRecords}.";
+            return false;
+        }
+
         error = null!;
         return true;
     }

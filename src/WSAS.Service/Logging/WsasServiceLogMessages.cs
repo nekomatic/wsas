@@ -91,11 +91,12 @@ internal static partial class WsasServiceLogMessages
     [LoggerMessage(
         EventId = 2010,
         Level = LogLevel.Debug,
-        Message = "WSAS.Service tuning: initialCapacity={InitialCapacity}, maxLineBytes={MaxLineBytes}, roundingMode={RoundingMode}, flushBatchSize={FlushBatchSize}, minBodyGracePeriodSeconds={MinBodyGracePeriodSeconds}, requestHeadersTimeoutSeconds={RequestHeadersTimeoutSeconds}, keepAliveTimeoutSeconds={KeepAliveTimeoutSeconds}, shutdownTimeoutSeconds={ShutdownTimeoutSeconds}")]
+        Message = "WSAS.Service tuning: initialCapacity={InitialCapacity}, maxLineBytes={MaxLineBytes}, maxRecords={MaxRecords}, roundingMode={RoundingMode}, flushBatchSize={FlushBatchSize}, minBodyGracePeriodSeconds={MinBodyGracePeriodSeconds}, requestHeadersTimeoutSeconds={RequestHeadersTimeoutSeconds}, keepAliveTimeoutSeconds={KeepAliveTimeoutSeconds}, shutdownTimeoutSeconds={ShutdownTimeoutSeconds}")]
     public static partial void ServiceConfigurationDetails(
         ILogger logger,
         int initialCapacity,
         int maxLineBytes,
+        long maxRecords,
         MidpointRounding roundingMode,
         int flushBatchSize,
         int minBodyGracePeriodSeconds,

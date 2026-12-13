@@ -21,6 +21,7 @@ public sealed class WsasCoreOptionsStartupTests
             ["Wsas:Core:MaxLineBytes"] = "512",
             ["Wsas:Core:RoundingMode"] = "ToEven",
             ["Wsas:Core:FlushBatchSize"] = "128",
+            ["Wsas:Core:MaxRecords"] = "500000000",
         };
 
         await using var factory = new WsasWebApplicationFactory(overrides);
@@ -31,12 +32,14 @@ public sealed class WsasCoreOptionsStartupTests
         Assert.AreEqual(512, options.MaxLineBytes);
         Assert.AreEqual(MidpointRounding.ToEven, options.RoundingMode);
         Assert.AreEqual(128, options.FlushBatchSize);
+        Assert.AreEqual(500_000_000L, options.MaxRecords);
     }
 
     [TestMethod(DisplayName = "Fails startup fast when Wsas:Core contains unparseable values.")]
     [DataRow("MaxLineBytes", "2kb")]
     [DataRow("InitialCapacity", "many")]
     [DataRow("RoundingMode", "Bankers")]
+    [DataRow("MaxRecords", "1000m")]
     public void ServiceStartup_FailsFastOnUnparseableWsasCoreValue(string key, string rawValue)
     {
         AssertStartupFailsWith<InvalidOperationException>(key, rawValue);
@@ -46,6 +49,9 @@ public sealed class WsasCoreOptionsStartupTests
     [DataRow("MaxLineBytes", "64")]
     [DataRow("MaxUniqueStations", "0")]
     [DataRow("FlushBatchSize", "0")]
+    [DataRow("MaxRecords", "0")]
+    [DataRow("MaxRecords", "-1")]
+    [DataRow("MaxRecords", "1000000001")]
     public void ServiceStartup_FailsFastOnOutOfRangeWsasCoreValue(string key, string rawValue)
     {
         AssertStartupFailsWith<OptionsValidationException>(key, rawValue);

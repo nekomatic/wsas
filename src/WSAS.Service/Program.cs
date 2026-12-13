@@ -132,6 +132,7 @@ public abstract class Program
                 app.Logger,
                 coreOptions.InitialCapacity,
                 coreOptions.MaxLineBytes,
+                coreOptions.MaxRecords,
                 coreOptions.RoundingMode,
                 coreOptions.FlushBatchSize,
                 streamingOptions.MinRequestBodyGracePeriodSeconds,

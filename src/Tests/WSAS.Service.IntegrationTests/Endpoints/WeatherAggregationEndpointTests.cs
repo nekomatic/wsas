@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 using WSAS.Service.IntegrationTests.Infrastructure;
 
 namespace WSAS.Service.IntegrationTests.Endpoints;
@@ -193,5 +196,59 @@ public sealed class WeatherAggregationEndpointTests
         }).ToArray();
 
         await Task.WhenAll(tasks);
+    }
+
+    [TestMethod(DisplayName = "Accepts records up to MaxRecords with trailing EOL lines and rejects excess records with 413 ProblemDetails and warning logs.")]
+    public async Task Aggregate_MaxRecordsBoundary_AcceptsExactLimitAndRejectsExcessWith413()
+    {
+        var provider = new RecordingLoggerProvider();
+        var overrides = new Dictionary<string, string?>
+        {
+            ["Wsas:Core:MaxRecords"] = "2",
+        };
+
+        await using var baseFactory = new WsasWebApplicationFactory(overrides, environmentName: "Production");
+        await using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => logging.AddProvider(provider)); });
+
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
+
+        string atLimitPayload = JsonlPayloadBuilder.Measurements(
+        [
+            (BakedStations.HamburgTitle, 10.0),
+            (BakedStations.BerlinUpper, 20.0),
+        ]) + "\n\r\n";
+
+        using HttpResponseMessage okResp = await client.PostAsync(
+            "/api/weather/aggregate",
+            new StringContent(atLimitPayload, Encoding.UTF8, "application/x-ndjson"));
+        Assert.AreEqual(HttpStatusCode.OK, okResp.StatusCode);
+
+        string overLimitPayload = JsonlPayloadBuilder.Measurements(
+        [
+            (BakedStations.HamburgTitle, 10.0),
+            (BakedStations.BerlinUpper, 20.0),
+            (BakedStations.OsloLower, 30.0),
+        ]);
+
+        using HttpResponseMessage overResp = await client.PostAsync(
+            "/api/weather/aggregate",
+            new StringContent(overLimitPayload, Encoding.UTF8, "application/x-ndjson"));
+
+        Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, overResp.StatusCode);
+        Assert.IsTrue(overResp.Headers.ConnectionClose);
+
+        using JsonDocument doc = JsonDocument.Parse(await overResp.Content.ReadAsStringAsync());
+        Assert.AreEqual(413, doc.RootElement.GetProperty("status").GetInt32());
+        Assert.AreEqual("RecordLimitExceeded", doc.RootElement.GetProperty("errorCode").GetString());
+        Assert.AreEqual(3L, doc.RootElement.GetProperty("lineNumber").GetInt64());
+        string? correlationId = doc.RootElement.GetProperty("correlationId").GetString();
+        Assert.IsFalse(string.IsNullOrWhiteSpace(correlationId));
+
+        var reqLogs = provider.Entries
+            .Where(e => e.Message.Contains(correlationId, StringComparison.Ordinal))
+            .ToArray();
+        Assert.IsTrue(reqLogs.Any(e => e.EventId == 1002 && e.Level == LogLevel.Warning && e.Message.Contains("RecordLimitExceeded")));
+        Assert.IsTrue(reqLogs.Any(e => e.EventId == 2002 && e.Level == LogLevel.Warning && e.Message.Contains("RecordLimitExceeded")));
     }
 }

@@ -17,4 +17,5 @@ internal sealed class ClientConfigFileDto
     public int? Seed { get; set; }
     public int? TimeoutSeconds { get; set; }
     public bool? Metrics { get; set; }
+    public bool? DisableMeasurementsCountCheck { get; set; }
 }

@@ -22,7 +22,8 @@ public sealed class WsasCoreConfigurationValidatorTests
             maxUniqueStations: 1,
             maxLineBytes: 128,
             roundingMode: MidpointRounding.ToEven,
-            flushBatchSize: 1);
+            flushBatchSize: 1,
+            maxRecords: 1);
 
         Assert.IsTrue(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
         Assert.IsNull(error);
@@ -88,6 +89,19 @@ public sealed class WsasCoreConfigurationValidatorTests
         Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
         Assert.IsNotNull(error);
         Assert.Contains("FlushBatchSize", error);
+    }
+
+    [TestMethod(DisplayName = "Rejects MaxRecords values below 1 or above DefaultMaxRecords during validation.")]
+    [DataRow(0L)]
+    [DataRow(-5L)]
+    [DataRow(IWsasCoreConfiguration.DefaultMaxRecords + 1L)]
+    public void TryValidate_RejectsOutOfRangeMaxRecords(long maxRecords)
+    {
+        var snapshot = new WsasCoreConfigurationSnapshot(maxRecords: maxRecords);
+
+        Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
+        Assert.IsNotNull(error);
+        Assert.Contains("MaxRecords", error);
     }
 
     [TestMethod(DisplayName = "Validates consumer IWsasCoreConfiguration DTOs consistently through WsasCoreFactory.TryValidateConfiguration.")]

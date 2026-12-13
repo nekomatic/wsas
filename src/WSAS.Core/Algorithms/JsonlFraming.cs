@@ -1,5 +1,6 @@
 using System.Buffers;
 using WSAS.Common.Errors;
+using WSAS.Core.Configuration;
 using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.Algorithms;
@@ -28,6 +29,32 @@ internal static class JsonlFraming
         ref TConsumer consumer,
         out AggregationError error)
         where TConsumer : IJsonlLineConsumer
+        => ProcessChunk(
+            utf8Chunk,
+            isCompleted,
+            maxLineBytes,
+            IWsasCoreConfiguration.DefaultMaxRecords,
+            unescapeScratch,
+            ref physicalLineNumber,
+            ref recordsProcessed,
+            ref hasUnconsumedTail,
+            out consumed,
+            ref consumer,
+            out error);
+
+    public static bool ProcessChunk<TConsumer>(
+        ReadOnlySequence<byte> utf8Chunk,
+        bool isCompleted,
+        int maxLineBytes,
+        long maxRecords,
+        Span<byte> unescapeScratch,
+        ref long physicalLineNumber,
+        ref long recordsProcessed,
+        ref bool hasUnconsumedTail,
+        out SequencePosition consumed,
+        ref TConsumer consumer,
+        out AggregationError error)
+        where TConsumer : IJsonlLineConsumer
     {
         error = default;
         consumed = utf8Chunk.Start;
@@ -40,6 +67,7 @@ internal static class JsonlFraming
                     lineSequence,
                     stripTrailingCr: true,
                     maxLineBytes,
+                    maxRecords,
                     unescapeScratch,
                     physicalLineNumber,
                     ref recordsProcessed,
@@ -62,6 +90,7 @@ internal static class JsonlFraming
                         remaining,
                         stripTrailingCr: false,
                         maxLineBytes,
+                        maxRecords,
                         unescapeScratch,
                         physicalLineNumber,
                         ref recordsProcessed,
@@ -95,6 +124,7 @@ internal static class JsonlFraming
         ReadOnlySequence<byte> lineSequence,
         bool stripTrailingCr,
         int maxLineBytes,
+        long maxRecords,
         Span<byte> unescapeScratch,
         long physicalLineNumber,
         ref long recordsProcessed,
@@ -119,6 +149,7 @@ internal static class JsonlFraming
 
             return TryForwardNonEmptyLine(
                 span,
+                maxRecords,
                 unescapeScratch,
                 physicalLineNumber,
                 ref recordsProcessed,
@@ -137,6 +168,7 @@ internal static class JsonlFraming
 
             return TryForwardNonEmptyLine(
                 span,
+                maxRecords,
                 unescapeScratch,
                 physicalLineNumber,
                 ref recordsProcessed,
@@ -155,6 +187,7 @@ internal static class JsonlFraming
 
             return TryForwardNonEmptyLine(
                 span,
+                maxRecords,
                 unescapeScratch,
                 physicalLineNumber,
                 ref recordsProcessed,
@@ -169,6 +202,7 @@ internal static class JsonlFraming
 
     private static bool TryForwardNonEmptyLine<TConsumer>(
         ReadOnlySpan<byte> lineSpan,
+        long maxRecords,
         Span<byte> unescapeScratch,
         long physicalLineNumber,
         ref long recordsProcessed,
@@ -180,6 +214,15 @@ internal static class JsonlFraming
         {
             error = default;
             return true;
+        }
+
+        if (recordsProcessed >= maxRecords)
+        {
+            error = new AggregationError(
+                AggregationErrorCode.RecordLimitExceeded,
+                $"Record count exceeds maximum allowed limit of {maxRecords} records.",
+                physicalLineNumber);
+            return false;
         }
 
         if (!consumer.TryConsumeLine(lineSpan, unescapeScratch, physicalLineNumber, out error))

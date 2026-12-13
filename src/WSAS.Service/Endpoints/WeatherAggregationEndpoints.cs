@@ -293,6 +293,11 @@ internal static class WeatherAggregationEndpoints
             correlationId);
 
         int statusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
+        if (statusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            httpContext.Response.Headers.Connection = "close";
+        }
+
         return WriteProblemDetailsAsync(httpContext, statusCode, problem, cancellationToken);
     }
 

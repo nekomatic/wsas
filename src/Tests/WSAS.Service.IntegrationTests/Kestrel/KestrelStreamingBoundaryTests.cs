@@ -180,4 +180,28 @@ public sealed class KestrelStreamingBoundaryTests
             bytesRead == 0 || responseText.StartsWith("HTTP/1.1 408", StringComparison.Ordinal),
             $"Expected Kestrel timeout (408 or socket close), got: '{responseText}'.");
     }
+
+    [TestMethod(DisplayName = "Fails fast with 413 RecordLimitExceeded over loopback Kestrel when streamed records exceed Wsas:Core:MaxRecords.")]
+    public async Task Kestrel_StreamExceedingConfiguredMaxRecords_Returns413AndClosesConnection()
+    {
+        var overrides = new Dictionary<string, string?>
+        {
+            ["Wsas:Core:MaxRecords"] = "100",
+        };
+
+        await using var factory = new WsasWebApplicationFactory(overrides);
+        factory.UseKestrel(0);
+        factory.StartServer();
+
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
+
+        using var content = new LargeChunkedJsonlContent(32_768);
+        using HttpResponseMessage response = await client.PostAsync("/api/weather/aggregate", content);
+
+        Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.IsTrue(response.Headers.ConnectionClose);
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("RecordLimitExceeded", body);
+    }
 }

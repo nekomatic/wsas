@@ -34,6 +34,7 @@ internal static class ClientOptionsResolver
         int? seed = cliInput.Seed ?? fileConfig?.Seed;
         int timeoutSeconds = cliInput.TimeoutSeconds ?? fileConfig?.TimeoutSeconds ?? ClientOptions.DefaultTimeoutSeconds;
         bool? metrics = cliInput.Metrics ?? fileConfig?.Metrics;
+        bool disableMeasurementsCountCheck = cliInput.DisableMeasurementsCountCheck ?? fileConfig?.DisableMeasurementsCountCheck ?? false;
 
         return ClientOptionsValidator.TryValidate(
             url,
@@ -47,6 +48,7 @@ internal static class ClientOptionsResolver
             out options,
             out errors,
             fileSystem,
-            metrics);
+            metrics,
+            disableMeasurementsCountCheck);
     }
 }

@@ -112,6 +112,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                     utf8Chunk,
                     isCompleted,
                     _options.MaxLineBytes,
+                    _options.MaxRecords,
                     unescapeScratch,
                     ref _physicalLineNumber,
                     ref _recordsProcessed,

@@ -129,4 +129,43 @@ public sealed class AggregateMetricsEndpointTests
         Assert.IsTrue(entries.Any(e => e.EventId == 1006));
         Assert.IsFalse(entries.Any(e => e.EventId is 1007 or 1008 or 2014 or 2015));
     }
+
+    [TestMethod(DisplayName = "Returns 413 RecordLimitExceeded without trailing metrics line or timing logs when /api/weather/aggregate/metrics exceeds MaxRecords.")]
+    public async Task AggregateWithMetrics_ExceedingMaxRecords_Returns413WithoutMetrics()
+    {
+        var provider = new RecordingLoggerProvider();
+        var overrides = new Dictionary<string, string?>
+        {
+            ["Wsas:Core:MaxRecords"] = "2",
+        };
+
+        await using var baseFactory = new WsasWebApplicationFactory(overrides, environmentName: "Production");
+        await using WebApplicationFactory<Program> factory = baseFactory.WithWebHostBuilder(builder => { builder.ConfigureLogging(logging => logging.AddProvider(provider)); });
+
+        using HttpClient client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", WsasWebApplicationFactory.DefaultTestApiKey);
+
+        string payload = JsonlPayloadBuilder.Measurements(
+        [
+            (BakedStations.HamburgTitle, 10.0),
+            (BakedStations.BerlinUpper, 20.0),
+            (BakedStations.OsloLower, 30.0),
+        ]);
+
+        using HttpResponseMessage response = await client.PostAsync(
+            "/api/weather/aggregate/metrics",
+            new StringContent(payload, Encoding.UTF8, "application/x-ndjson"));
+
+        Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.IsTrue(response.Headers.ConnectionClose);
+
+        using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.AreEqual("RecordLimitExceeded", doc.RootElement.GetProperty("errorCode").GetString());
+        Assert.AreEqual(3L, doc.RootElement.GetProperty("lineNumber").GetInt64());
+
+        var entries = provider.Entries.ToArray();
+        Assert.IsTrue(entries.Any(e => e.EventId == 1002 && e.Level == LogLevel.Warning));
+        Assert.IsTrue(entries.Any(e => e.EventId == 2002 && e.Level == LogLevel.Warning));
+        Assert.IsFalse(entries.Any(e => e.EventId is 1007 or 1008 or 2014 or 2015));
+    }
 }

@@ -127,6 +127,7 @@ try {
         chunkBytes     = 65536
         timeoutSeconds = 0
         metrics        = $false
+        disableMeasurementsCountCheck = $false
     }
 
     $configPath = Join-Path $resolvedOutputDir 'client.config.json'

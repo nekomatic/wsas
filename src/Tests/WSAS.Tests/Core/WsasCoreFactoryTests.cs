@@ -19,6 +19,7 @@ public sealed class WsasCoreFactoryTests
         public int MaxLineBytesReads { get; private set; }
         public int RoundingModeReads { get; private set; }
         public int FlushBatchSizeReads { get; private set; }
+        public int MaxRecordsReads { get; private set; }
 
         public int InitialCapacity
         {
@@ -62,6 +63,15 @@ public sealed class WsasCoreFactoryTests
             {
                 FlushBatchSizeReads++;
                 return inner.FlushBatchSize;
+            }
+        }
+
+        public long MaxRecords
+        {
+            get
+            {
+                MaxRecordsReads++;
+                return inner.MaxRecords;
             }
         }
     }
@@ -133,6 +143,7 @@ public sealed class WsasCoreFactoryTests
         Assert.AreEqual(1, countingCreate.MaxLineBytesReads);
         Assert.AreEqual(1, countingCreate.RoundingModeReads);
         Assert.AreEqual(1, countingCreate.FlushBatchSizeReads);
+        Assert.AreEqual(1, countingCreate.MaxRecordsReads);
 
         var countingValidate = new CountingConfiguration(inner);
         Assert.IsTrue(WsasCoreFactory.TryValidateConfiguration(countingValidate, out string? error));
@@ -142,6 +153,7 @@ public sealed class WsasCoreFactoryTests
         Assert.AreEqual(1, countingValidate.MaxLineBytesReads);
         Assert.AreEqual(1, countingValidate.RoundingModeReads);
         Assert.AreEqual(1, countingValidate.FlushBatchSizeReads);
+        Assert.AreEqual(1, countingValidate.MaxRecordsReads);
     }
 
     [TestMethod(DisplayName = "Preserves cloned factory settings when caller mutates the input configuration DTO after creation.")]

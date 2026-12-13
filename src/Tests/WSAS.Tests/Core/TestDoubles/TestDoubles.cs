@@ -134,6 +134,8 @@ internal sealed class MutableTestCoreConfiguration : IWsasCoreConfiguration
     public MidpointRounding RoundingMode { get; set; } = IWsasCoreConfiguration.DefaultRoundingMode;
 
     public int FlushBatchSize { get; set; } = IWsasCoreConfiguration.DefaultFlushBatchSize;
+
+    public long MaxRecords { get; set; } = IWsasCoreConfiguration.DefaultMaxRecords;
 }
 
 internal sealed class TrackingStationAccumulatorFactory : IStationAccumulatorFactory

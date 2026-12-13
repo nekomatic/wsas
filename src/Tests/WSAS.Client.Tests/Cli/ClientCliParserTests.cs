@@ -21,7 +21,8 @@ public sealed class ClientCliParserTests
             "-b", "32768",
             "--seed=42",
             "--timeout-seconds", "120",
-            "--metrics"
+            "--metrics",
+            "--disable-measurements-count-check"
         ];
 
         ClientCliParseResult result = ClientCliParser.Parse(args);
@@ -39,17 +40,21 @@ public sealed class ClientCliParserTests
         Assert.AreEqual(42, result.Input.Seed);
         Assert.AreEqual(120, result.Input.TimeoutSeconds);
         Assert.IsTrue(result.Input.Metrics);
+        Assert.IsTrue(result.Input.DisableMeasurementsCountCheck);
     }
 
-    [TestMethod(DisplayName = "Parses explicit --metrics=true and --metrics=false inline boolean overrides.")]
-    [DataRow("--metrics=true", true)]
-    [DataRow("--metrics=false", false)]
-    public void Parse_MetricsInlineBoolean_SetsExpectedValue(string flag, bool expected)
+    [TestMethod(DisplayName = "Parses explicit --metrics=true/false and --disable-measurements-count-check=true/false inline boolean overrides.")]
+    [DataRow("--metrics=true", true, null)]
+    [DataRow("--metrics=false", false, null)]
+    [DataRow("--disable-measurements-count-check=true", null, true)]
+    [DataRow("--disable-measurements-count-check=false", null, false)]
+    public void Parse_BooleanInlineOverrides_SetsExpectedValues(string flag, bool? expectedMetrics, bool? expectedDisableCheck)
     {
         ClientCliParseResult result = ClientCliParser.Parse([flag, "-n", "10"]);
 
         Assert.IsTrue(result.IsSuccess);
-        Assert.AreEqual(expected, result.Input.Metrics);
+        Assert.AreEqual(expectedMetrics, result.Input.Metrics);
+        Assert.AreEqual(expectedDisableCheck, result.Input.DisableMeasurementsCountCheck);
         Assert.AreEqual("10", result.Input.Measurements);
     }
 
@@ -83,6 +88,7 @@ public sealed class ClientCliParserTests
         Assert.IsNull(result.Input.Seed);
         Assert.IsNull(result.Input.TimeoutSeconds);
         Assert.IsNull(result.Input.Metrics);
+        Assert.IsNull(result.Input.DisableMeasurementsCountCheck);
     }
 
     [TestMethod(DisplayName = "Rejects unknown switches, missing values, positional args, duplicate aliases, and invalid integers.")]
@@ -93,6 +99,8 @@ public sealed class ClientCliParserTests
     [DataRow(new[] { "-n", "10", "--count", "20" })]
     [DataRow(new[] { "--metrics", "--metrics" })]
     [DataRow(new[] { "--metrics=invalid" })]
+    [DataRow(new[] { "--disable-measurements-count-check", "--disable-measurements-count-check" })]
+    [DataRow(new[] { "--disable-measurements-count-check=invalid" })]
     [DataRow(new[] { "--chunk-bytes", "abc" })]
     [DataRow(new[] { "--seed", "12.5" })]
     [DataRow(new[] { "--timeout-seconds", "10s" })]

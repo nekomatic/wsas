@@ -10,4 +10,5 @@ internal sealed record ClientCliInput(
     int? ChunkBytes = null,
     int? Seed = null,
     int? TimeoutSeconds = null,
-    bool? Metrics = null);
+    bool? Metrics = null,
+    bool? DisableMeasurementsCountCheck = null);

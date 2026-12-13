@@ -13,6 +13,7 @@ internal static class WsasErrorHttpMapper
         AggregationErrorCode.InvalidStationName => (StatusCodes.Status400BadRequest, "Invalid Station Name"),
         AggregationErrorCode.InvalidTemperature => (StatusCodes.Status400BadRequest, "Invalid Temperature Value"),
         AggregationErrorCode.LineTooLong => (StatusCodes.Status413PayloadTooLarge, "JSONL Line Too Long"),
+        AggregationErrorCode.RecordLimitExceeded => (StatusCodes.Status413PayloadTooLarge, "Record Limit Exceeded"),
         AggregationErrorCode.StationCapacityExceeded => (StatusCodes.Status422UnprocessableEntity, "Unique Station Capacity Exceeded"),
         AggregationErrorCode.Canceled => (ClientClosedRequestStatusCode, "Request Canceled"),
         AggregationErrorCode.InvalidState => (StatusCodes.Status500InternalServerError, "Invalid Aggregator State"),

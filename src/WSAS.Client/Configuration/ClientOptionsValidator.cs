@@ -18,7 +18,8 @@ internal static class ClientOptionsValidator
         [MaybeNullWhen(false)] out ClientOptions options,
         out IReadOnlyList<string> errors,
         IClientFileSystem? fileSystem = null,
-        bool? metricsSetting = null)
+        bool? metricsSetting = null,
+        bool disableMeasurementsCountCheck = false)
     {
         var errorList = new List<string>();
         IClientFileSystem fs = fileSystem ?? SystemClientFileSystem.Instance;
@@ -26,7 +27,7 @@ internal static class ClientOptionsValidator
         Uri? endpointUri = ValidateUrl(rawUrl, metricsSetting, out bool resolvedMetrics, errorList);
         string? apiKey = ValidateApiKey(rawApiKey, errorList);
         string? apiKeyHeader = ValidateApiKeyHeader(rawApiKeyHeader, errorList);
-        long measurements = ValidateMeasurements(rawMeasurements, errorList);
+        long measurements = ValidateMeasurements(rawMeasurements, disableMeasurementsCountCheck, errorList);
         string? outputFilePath = ValidateOutputFile(rawOutputFile, fs, errorList);
         ValidateChunkBytes(chunkBytes, errorList);
         TimeSpan timeout = ValidateTimeout(timeoutSeconds, errorList);
@@ -38,7 +39,17 @@ internal static class ClientOptionsValidator
             return false;
         }
 
-        options = new ClientOptions(endpointUri, apiKey, apiKeyHeader, measurements, outputFilePath, chunkBytes, seed, timeout, resolvedMetrics);
+        options = new ClientOptions(
+            endpointUri,
+            apiKey,
+            apiKeyHeader,
+            measurements,
+            outputFilePath,
+            chunkBytes,
+            seed,
+            timeout,
+            resolvedMetrics,
+            disableMeasurementsCountCheck);
         errors = [];
         return true;
     }
@@ -149,7 +160,7 @@ internal static class ClientOptionsValidator
         return trimmed;
     }
 
-    private static long ValidateMeasurements(string? rawMeasurements, List<string> errors)
+    private static long ValidateMeasurements(string? rawMeasurements, bool disableMeasurementsCountCheck, List<string> errors)
     {
         if (rawMeasurements is null)
         {
@@ -163,7 +174,14 @@ internal static class ClientOptionsValidator
             return 0;
         }
 
-        if (resolved < ClientOptions.MinMeasurements || resolved > ClientOptions.MaxMeasurements)
+        if (resolved < 0L)
+        {
+            errors.Add($"Measurement count {resolved} cannot be negative.");
+            return 0;
+        }
+
+        if (!disableMeasurementsCountCheck &&
+            (resolved < ClientOptions.MinMeasurements || resolved > ClientOptions.MaxMeasurements))
         {
             errors.Add($"Measurement count {resolved} must be between {ClientOptions.MinMeasurements} and {ClientOptions.MaxMeasurements}.");
             return 0;

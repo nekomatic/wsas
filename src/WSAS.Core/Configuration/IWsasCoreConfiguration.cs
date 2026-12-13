@@ -13,6 +13,7 @@ public interface IWsasCoreConfiguration
     const MidpointRounding DefaultRoundingMode = MidpointRounding.AwayFromZero;
     const int DefaultFlushBatchSize = 256;
     const int MinLineBytes = 128;
+    const long DefaultMaxRecords = 1_000_000_000L;
 
     int InitialCapacity { get; }
 
@@ -23,4 +24,6 @@ public interface IWsasCoreConfiguration
     MidpointRounding RoundingMode { get; }
 
     int FlushBatchSize { get; }
+
+    long MaxRecords => DefaultMaxRecords;
 }

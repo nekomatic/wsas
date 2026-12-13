@@ -16,6 +16,8 @@ internal static class ClientCliHelp
           -n, --measurements, --count <N> Number of JSONL measurements (1..1,000,000,000; raw int or <int>k / <int>m).
           -o, --output <file>             Optional output file path to save returned JSONL results in addition to stdout.
           --metrics[=true|false]          Target POST /api/weather/aggregate/metrics to collect and return timing metrics. [default: false]
+          --disable-measurements-count-check[=true|false]
+                                          Disable client lower (1) and upper (1000m) bounds checks (still rejects < 0). [default: false]
           --api-key-header <name>         HTTP header name for the API key. [default: X-Api-Key]
           -b, --chunk-bytes <bytes>       Reusable streaming upload buffer size in bytes (512..4,194,304). [default: 65536]
           --seed <int>                    Optional 32-bit PRNG seed for deterministic measurement generation.

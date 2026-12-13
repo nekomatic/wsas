@@ -41,6 +41,7 @@ public sealed class ClientOptionsResolverTests
         Assert.AreEqual(7, options.Seed);
         Assert.AreEqual(Timeout.InfiniteTimeSpan, options.Timeout);
         Assert.IsFalse(options.Metrics);
+        Assert.IsFalse(options.DisableMeasurementsCountCheck);
     }
 
     [TestMethod(DisplayName = "Overrides every JSON config property when explicitly provided via CLI arguments.")]
@@ -245,6 +246,71 @@ public sealed class ClientOptionsResolverTests
         Assert.IsNotNull(overriddenFalse);
         Assert.IsFalse(overriddenFalse.Metrics);
         Assert.AreEqual("http://localhost:5000/api/weather/aggregate", overriddenFalse.EndpointUri.AbsoluteUri);
+    }
+
+    [TestMethod(DisplayName = "Enforces 1..1000m by default, allows 0 and >1000m when disableMeasurementsCountCheck is true, and always rejects negative values.")]
+    public void TryResolve_DisableMeasurementsCountCheck_ControlsUpperAndLowerBoundsButRejectsNegative()
+    {
+        // Default (false) rejects 0 and 2000m.
+        Assert.IsFalse(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(Url: "http://localhost:5000", ApiKey: "secret", Measurements: "0"),
+            out _,
+            out _,
+            _fs));
+        Assert.IsFalse(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(Url: "http://localhost:5000", ApiKey: "secret", Measurements: "2000m"),
+            out _,
+            out _,
+            _fs));
+
+        // JSON config disableMeasurementsCountCheck=true allows both 0 and 2000m.
+        string configAllowBounds = WriteConfig(
+            """
+            {
+              "url": "http://localhost:5000",
+              "apiKey": "secret",
+              "measurements": "2000m",
+              "disableMeasurementsCountCheck": true
+            }
+            """);
+
+        Assert.IsTrue(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: configAllowBounds),
+            out ClientOptions? overMaxOptions,
+            out IReadOnlyList<string> overMaxErrors,
+            _fs), string.Join("; ", overMaxErrors));
+        Assert.IsNotNull(overMaxOptions);
+        Assert.IsTrue(overMaxOptions.DisableMeasurementsCountCheck);
+        Assert.AreEqual(2_000_000_000L, overMaxOptions.Measurements);
+
+        Assert.IsTrue(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: configAllowBounds, Measurements: "0"),
+            out ClientOptions? zeroOptions,
+            out IReadOnlyList<string> zeroErrors,
+            _fs), string.Join("; ", zeroErrors));
+        Assert.IsNotNull(zeroOptions);
+        Assert.AreEqual(0L, zeroOptions.Measurements);
+
+        // CLI --disable-measurements-count-check=false overrides JSON true back to strict [1..1000m].
+        Assert.IsFalse(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: configAllowBounds, DisableMeasurementsCountCheck: false),
+            out _,
+            out _,
+            _fs));
+
+        // Negative values remain rejected even when disableMeasurementsCountCheck=true.
+        Assert.IsFalse(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: configAllowBounds, Measurements: "-1"),
+            out _,
+            out IReadOnlyList<string> negErrors,
+            _fs));
+        Assert.IsNotEmpty(negErrors);
+
+        Assert.IsFalse(ClientOptionsResolver.TryResolve(
+            new ClientCliInput(ConfigPath: configAllowBounds, Measurements: "-5m"),
+            out _,
+            out _,
+            _fs));
     }
 
     private string WriteConfig(string json)

@@ -9,7 +9,8 @@ internal sealed record ClientOptions(
     int ChunkBytes,
     int? Seed,
     TimeSpan Timeout,
-    bool Metrics = false)
+    bool Metrics = false,
+    bool DisableMeasurementsCountCheck = false)
 {
     public const string DefaultApiKeyHeader = "X-Api-Key";
     public const string DefaultAggregatePath = "/api/weather/aggregate";

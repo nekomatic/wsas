@@ -24,4 +24,7 @@ internal sealed class WsasCoreOptions : IWsasCoreConfiguration
 
     [ConfigurationKeyName("FlushBatchSize")]
     public int FlushBatchSize { get; set; } = IWsasCoreConfiguration.DefaultFlushBatchSize;
+
+    [ConfigurationKeyName("MaxRecords")]
+    public long MaxRecords { get; set; } = IWsasCoreConfiguration.DefaultMaxRecords;
 }

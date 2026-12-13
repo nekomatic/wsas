@@ -11,5 +11,6 @@ public enum AggregationErrorCode
     StationCapacityExceeded = 5,
     InvalidState = 6,
     Canceled = 7,
-    UnexpectedFailure = 8
+    UnexpectedFailure = 8,
+    RecordLimitExceeded = 9
 }

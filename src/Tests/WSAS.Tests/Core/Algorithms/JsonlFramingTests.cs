@@ -311,4 +311,35 @@ public sealed class JsonlFramingTests
         Assert.HasCount(1, consumer.Lines);
         Assert.AreEqual(1L, consumer.Lines[0].PhysicalLine);
     }
+
+    [TestMethod(DisplayName = "Accepts payloads up to maxRecords with trailing empty EOL lines and rejects excess records with RecordLimitExceeded before consuming.")]
+    public void ProcessChunk_MaxRecordsBoundary_AcceptsExactLimitAndRejectsExcess()
+    {
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+
+        string atLimitPayload = JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0)]) + "\n\r\n";
+        ReadOnlySequence<byte> atLimitSeq = StationFixtures.CreateChunkedSequence(atLimitPayload, 10);
+        long p1 = 0, r1 = 0;
+        bool t1 = false;
+        var c1 = new RecordingConsumer();
+        bool ok1 = JsonlFraming.ProcessChunk(atLimitSeq, true, 1024, maxRecords: 2, scratch, ref p1, ref r1, ref t1, out _, ref c1, out AggregationError err1);
+
+        Assert.IsTrue(ok1);
+        Assert.AreEqual(default, err1);
+        Assert.AreEqual(2L, r1);
+        Assert.HasCount(2, c1.Lines);
+
+        string overLimitPayload = JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0), ("C", 3.0)]);
+        ReadOnlySequence<byte> overLimitSeq = StationFixtures.CreateChunkedSequence(overLimitPayload, 10);
+        long p2 = 0, r2 = 0;
+        bool t2 = false;
+        var c2 = new RecordingConsumer();
+        bool ok2 = JsonlFraming.ProcessChunk(overLimitSeq, true, 1024, maxRecords: 2, scratch, ref p2, ref r2, ref t2, out _, ref c2, out AggregationError err2);
+
+        Assert.IsFalse(ok2);
+        Assert.AreEqual(AggregationErrorCode.RecordLimitExceeded, err2.Code);
+        Assert.AreEqual(3L, err2.LineNumber);
+        Assert.AreEqual(2L, r2);
+        Assert.HasCount(2, c2.Lines);
+    }
 }
