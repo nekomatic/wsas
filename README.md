@@ -23,7 +23,7 @@ It implements a streaming **Weather Station Aggregation Service** (`WSAS.Service
 | `src/Tests/WSAS.Service.IntegrationTests` | HTTP pipeline, authentication, options validation, and real loopback Kestrel `> 30 MB` streaming tests. |
 | `src/Tests/WSAS.Client.Tests` | Isolated `MSTest.Sdk` unit tests for `WSAS.Client` using an in-memory filesystem abstraction (zero project dependencies outside `WSAS.Client`). |
 | `docker/` | Container build and orchestration files (`Dockerfile`, `Dockerfile.dockerignore`, `docker-compose.yml`). |
-| `*.ps1` (root) | PowerShell automation scripts for port selection, token generation, Docker image/container lifecycle, and client AOT build/run. |
+| `*.ps1` (root) | Numbered PowerShell automation scripts (`01_`..`08_`) for port selection, token generation, Docker image/container lifecycle, client AOT build/run, and interactive teardown. |
 
 ### Generated `build/` Layout (Gitignored & Dockerignored)
 
@@ -82,7 +82,7 @@ Because this is a non-production technical assessment, the implementation relies
 
 ### Local Environment & Test Harness Scope
 - **Target environment:** Local scripts and container verification assume **Windows 10/11 (x64)** with **Docker Desktop** running **Linux containers** and `docker` / `docker compose` on the Windows PowerShell `PATH`.
-- **Docker container name uniqueness (`wsas-service`):** Assumes no other container named `wsas-service` is already present in Docker Desktop for Windows. `Start-ServiceContainer.ps1` refuses to start if a running `wsas-service` container is already detected, and Docker rejects creating the service container if an unrelated container holds the name `wsas-service`.
+- **Docker container name uniqueness (`wsas-service`):** Assumes no other container named `wsas-service` is already present in Docker Desktop for Windows. `04_Start-ServiceContainer.ps1` leaves an already-running `wsas-service` container untouched (printing an informational notice and warning on ignored startup flags), rejects starting if a stopped non-Compose container holds the name `wsas-service`, and Docker rejects creating the service container if an unrelated container holds the name `wsas-service`.
 - **No baked secrets:** `docker/Dockerfile` and `src/WSAS.Service/appsettings.json` contain no API key; the container reads the token from the read-only mounted `build/secrets/` directory (`/run/secrets/Authentication__ApiKey`, avoiding single-file bind-mount issues on Windows Docker Desktop) or an `Authentication__ApiKey` environment override.
 - **Synthetic client & ephemeral tests:** `WSASClient` is a synthetic measurement stream generator backed by the embedded 636-station dataset (`src/Resources/stations.txt`) rather than an arbitrary file uploader. `WSAS.Client.Tests` uses an in-memory filesystem abstraction so test runs leave no residual files on disk.
 
@@ -91,7 +91,7 @@ Because this is a non-production technical assessment, the implementation relies
 ## 3. Prerequisites
 
 - **Operating System:** Windows 10 or Windows 11 (x64).
-- **PowerShell:** PowerShell 7+ (`pwsh`, recommended) or built-in Windows PowerShell `5.1` (all root `*.ps1` scripts support both).
+- **PowerShell:** PowerShell 7+ (`pwsh`, recommended) or built-in Windows PowerShell `5.1` (all root `01_`..`08_` `*.ps1` scripts support both). All scripts report precondition/operational failures as concise `ERROR:` lines with exit code `1` (without raw PowerShell stack traces), and use exit code `0` for informational no-op states (`04_` already running, `07_` not running, `08_` nothing to remove or cancelled).
 - **Docker Desktop for Windows:** Installed, running in **Linux containers** mode, with **Docker Compose v2+** (`docker compose`) on `PATH`.
 - **.NET 10+ SDK:** Required for building, testing, running locally, and publishing `WSASClient`.
 - **Visual Studio 2022 / Build Tools C++ Desktop Development Workload:** Required only when compiling `WSAS.Client` with Native AOT (`PublishAot=true`) on Windows. Running `WSAS.Client` via `dotnet run` or running only containerized `WSAS.Service` does not require local C++ build tools.
@@ -104,54 +104,54 @@ Because this is a non-production technical assessment, the implementation relies
 > **Working directory requirement:** All PowerShell scripts (`.\*.ps1`) and direct `WSASClient.exe` commands in this section **must be run from the root of the workspace** (the directory containing `WSAS.slnx`), so relative paths such as `build\client\client.config.json`, `build\output\results.jsonl`, and `docker\docker-compose.yml` resolve consistently.
 
 ### Step 1: Select a Free Host Port
-Finds an available TCP port (`8080..8999`), saves `WSAS_PORT` into `build/runtime/service.env`, and prints it:
+Finds an available TCP port (`8080..8999`, probing IPv4 wildcard/loopback and IPv6 loopback), saves `WSAS_PORT` into `build/runtime/service.env`, and prints it (emitting a warning if an existing `WSAS_PORT` value changed):
 
 ```powershell
-.\Find-FreePort.ps1
+.\01_Find-FreePort.ps1
 ```
 
 ### Step 2: Generate an API Key Token
-Generates a random 43-character URL-safe ASCII token (`[A-Za-z0-9_-]`), saves it into `build/secrets/Authentication__ApiKey`, and prints it:
+Generates a random 43-character URL-safe ASCII token (`[A-Za-z0-9_-]`), saves it into `build/secrets/Authentication__ApiKey`, and prints it (emitting a warning if overwriting an existing key so any running container and `client.config.json` can be refreshed):
 
 ```powershell
-.\New-ApiKey.ps1
+.\02_New-ApiKey.ps1
 ```
 
 ### Step 3: Build (or Rebuild) the Docker Image
-Builds `wsas-service:local` via `docker/docker-compose.yml` using BuildKit caching:
+Verifies Docker CLI, Linux-containers mode, and Docker Compose v2, then builds `wsas-service:local` via `docker/docker-compose.yml` using BuildKit caching:
 
 ```powershell
-.\Build-ServiceImage.ps1
+.\03_Build-ServiceImage.ps1
 # Force a clean rebuild without cache:
-.\Build-ServiceImage.ps1 -NoCache
+.\03_Build-ServiceImage.ps1 -NoCache
 ```
 
 ### Step 4: Start the Service Container
-Starts `wsas-service` in detached mode mapped to `WSAS_PORT` from `build/runtime/service.env`, mounts `build/secrets/` read-only into `/run/secrets`, and waits until authenticated `GET /health` returns HTTP `200` (refusing to start if `wsas-service` is already running):
+Validates configuration, checks that `wsas-service:local` exists and the target host port is free, starts `wsas-service` in detached mode mapped to `WSAS_PORT` from `build/runtime/service.env`, mounts `build/secrets/` read-only into `/run/secrets`, and polls authenticated `GET /health` until HTTP `200` (failing fast if the container exits unexpectedly). If `wsas-service` is already running, it prints an informational notice, warns if override flags (`-Port`, `-ApiKey`, `-Foreground`, `-LogLevel`, `-LogFormat`) were ignored, and exits `0` without restarting or modifying secrets:
 
 ```powershell
-.\Start-ServiceContainer.ps1
+.\04_Start-ServiceContainer.ps1
 
 # Optional explicit overrides, log verbosity/format, or foreground logs:
-.\Start-ServiceContainer.ps1 -Port 8090 -ApiKey "replace-with-32-plus-char-ascii-api-key-01234567"
-.\Start-ServiceContainer.ps1 -LogLevel Debug -LogFormat simple
-.\Start-ServiceContainer.ps1 -Foreground
+.\04_Start-ServiceContainer.ps1 -Port 8090 -ApiKey "replace-with-32-plus-char-ascii-api-key-01234567"
+.\04_Start-ServiceContainer.ps1 -LogLevel Debug -LogFormat simple
+.\04_Start-ServiceContainer.ps1 -Foreground
 ```
 
 ### Step 5: Build the Native AOT Test Client (`WSASClient.exe`)
-Publishes `src/WSAS.Client` as a standalone Native AOT executable to `build/client/WSASClient.exe` and writes a synced `build/client/client.config.json`:
+Publishes `src/WSAS.Client` as a standalone Native AOT executable to `build/client/WSASClient.exe` and writes a synced `build/client/client.config.json` (warning if `build/runtime/service.env` or `build/secrets/Authentication__ApiKey` is missing so fallback defaults are visible):
 
 ```powershell
-.\Build-ClientAot.ps1
+.\05_Build-ClientAot.ps1
 ```
 
 ### Step 6: Run the Test Client
 
 ```powershell
 # Via PowerShell script (reads port from build/runtime/service.env and token from build/secrets/Authentication__ApiKey; writes to stdout + build/output/results.jsonl):
-.\Run-Client.ps1 -Measurements 100k
-.\Run-Client.ps1 -Measurements 10m -Seed 42
-.\Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Measurements 1m
+.\06_Run-Client.ps1 -Measurements 100k
+.\06_Run-Client.ps1 -Measurements 10m -Seed 42
+.\06_Run-Client.ps1 -ConfigFile .\build\client\client.config.json -Measurements 1m
 
 # Or invoke WSASClient.exe directly:
 .\build\client\WSASClient.exe --config .\build\client\client.config.json
@@ -263,8 +263,9 @@ curl.exe -sS -X POST http://localhost:8080/api/weather/aggregate `
 ```powershell
 # Local non-Docker `dotnet run`: press Ctrl+C in the terminal hosting WSAS.Service
 
-# Container started via .\Start-ServiceContainer.ps1 or docker compose:
-.\Stop-ServiceContainer.ps1
+# Container started via .\04_Start-ServiceContainer.ps1 or docker compose
+# (prints an informational notice and exits 0 if no running container is detected):
+.\07_Stop-ServiceContainer.ps1
 # Or raw Docker Compose:
 docker compose -f docker/docker-compose.yml down --remove-orphans
 
@@ -274,16 +275,20 @@ docker stop wsas-service
 
 ### Full Cleanup (Container, Local Image & Generated Artifacts)
 
-```powershell
-# Stop container AND remove the locally built wsas-service:local image via Compose:
-docker compose -f docker/docker-compose.yml down --rmi local --remove-orphans
+Use `.\08_Teardown-Environment.ps1` for an interactive teardown. It first detects and lists all items that will be removed (running or stopped `wsas-service` container, `wsas_default` network, `wsas-service:local` image, and files/subdirectories inside `build/`), explicitly notes that `build\.gitkeep` is preserved, and prompts for `[y/N]` confirmation (or exits `0` immediately if nothing is present). If Docker Desktop is unreachable, it emits a warning and still offers to clean `build/`.
 
-# Or via raw Docker CLI (if started with `docker run` without `--rm` or to remove image):
+```powershell
+# Recommended interactive teardown (lists targets, preserves build\.gitkeep, prompts [y/N]):
+.\08_Teardown-Environment.ps1
+
+# Non-interactive teardown (skip prompt):
+.\08_Teardown-Environment.ps1 -Force
+
+# Or manual CLI cleanup:
+docker compose -f docker/docker-compose.yml down --rmi local --remove-orphans
 docker rm -f wsas-service
 docker rmi wsas-service:local
-
-# Remove generated runtime env files, Native AOT binaries, JSONL outputs, and exported logs:
-Remove-Item -Path build -Recurse -Force -ErrorAction SilentlyContinue
+Get-ChildItem -LiteralPath build -Force | Where-Object { $_.Name -ne '.gitkeep' } | Remove-Item -Recurse -Force
 
 # Verify no wsas-service container remains:
 docker ps -a --filter name=wsas-service
@@ -385,7 +390,7 @@ docker ps -a --filter name=wsas-service
   - `appsettings.Development.json` defaults to `"simple"` single-line UTC text for local IDE readability.
 - **Runtime configuration overrides (no image rebuild required):**
   - Environment variables in `docker/docker-compose.yml`: `Logging__LogLevel__Default` (`WSAS_LOG_LEVEL`, default `Information`) and `Logging__Console__FormatterName` (`WSAS_LOG_FORMAT`, default `json`).
-  - Script flags: `.\Start-ServiceContainer.ps1 -LogLevel Debug -LogFormat simple`.
+  - Script flags: `.\04_Start-ServiceContainer.ps1 -LogLevel Debug -LogFormat simple`.
 - **Inspecting or exporting logs on Windows host:**
 
   ```powershell
