@@ -1,13 +1,14 @@
 using System.Buffers;
 using WSAS.Common.Errors;
 using WSAS.Core.Configuration;
+using WSAS.Core.Services;
 using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Core.Algorithms;
 
 internal static class JsonlFraming
 {
-    public const int StackCopyThreshold = 1_024;
+    internal const int StackCopyThreshold = 1_024;
 
     private static ReadOnlySpan<byte> TrimTrailingCr(ReadOnlySpan<byte> lineSpan)
         => !lineSpan.IsEmpty && lineSpan[^1] == (byte)'\r'
@@ -17,7 +18,7 @@ internal static class JsonlFraming
     private static bool ShouldSkipEmptyLine(ReadOnlySpan<byte> lineSpan)
         => lineSpan.IsEmpty;
 
-    public static bool ProcessChunk<TConsumer>(
+    internal static bool ProcessChunk<TConsumer>(
         ReadOnlySequence<byte> utf8Chunk,
         bool isCompleted,
         int maxLineBytes,
@@ -34,6 +35,7 @@ internal static class JsonlFraming
             isCompleted,
             maxLineBytes,
             IWsasCoreConfiguration.DefaultMaxRecords,
+            WsasCoreBufferPools.Default.LineBuffers,
             unescapeScratch,
             ref physicalLineNumber,
             ref recordsProcessed,
@@ -42,11 +44,39 @@ internal static class JsonlFraming
             ref consumer,
             out error);
 
-    public static bool ProcessChunk<TConsumer>(
+    internal static bool ProcessChunk<TConsumer>(
         ReadOnlySequence<byte> utf8Chunk,
         bool isCompleted,
         int maxLineBytes,
         long maxRecords,
+        Span<byte> unescapeScratch,
+        ref long physicalLineNumber,
+        ref long recordsProcessed,
+        ref bool hasUnconsumedTail,
+        out SequencePosition consumed,
+        ref TConsumer consumer,
+        out AggregationError error)
+        where TConsumer : IJsonlLineConsumer
+        => ProcessChunk(
+            utf8Chunk,
+            isCompleted,
+            maxLineBytes,
+            maxRecords,
+            WsasCoreBufferPools.Default.LineBuffers,
+            unescapeScratch,
+            ref physicalLineNumber,
+            ref recordsProcessed,
+            ref hasUnconsumedTail,
+            out consumed,
+            ref consumer,
+            out error);
+
+    internal static bool ProcessChunk<TConsumer>(
+        ReadOnlySequence<byte> utf8Chunk,
+        bool isCompleted,
+        int maxLineBytes,
+        long maxRecords,
+        ArrayPool<byte> lineBufferPool,
         Span<byte> unescapeScratch,
         ref long physicalLineNumber,
         ref long recordsProcessed,
@@ -68,6 +98,7 @@ internal static class JsonlFraming
                     stripTrailingCr: true,
                     maxLineBytes,
                     maxRecords,
+                    lineBufferPool,
                     unescapeScratch,
                     physicalLineNumber,
                     ref recordsProcessed,
@@ -91,6 +122,7 @@ internal static class JsonlFraming
                         stripTrailingCr: false,
                         maxLineBytes,
                         maxRecords,
+                        lineBufferPool,
                         unescapeScratch,
                         physicalLineNumber,
                         ref recordsProcessed,
@@ -125,6 +157,7 @@ internal static class JsonlFraming
         bool stripTrailingCr,
         int maxLineBytes,
         long maxRecords,
+        ArrayPool<byte> lineBufferPool,
         Span<byte> unescapeScratch,
         long physicalLineNumber,
         ref long recordsProcessed,
@@ -176,7 +209,7 @@ internal static class JsonlFraming
                 out error);
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(lineLength);
+        byte[] rented = lineBufferPool.Rent(lineLength);
         try
         {
             Span<byte> rentedSpan = rented.AsSpan(0, lineLength);
@@ -196,7 +229,7 @@ internal static class JsonlFraming
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: false);
+            lineBufferPool.Return(rented, clearArray: false);
         }
     }
 

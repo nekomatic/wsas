@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Reflection;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Models;
 using WSAS.Core;
@@ -215,5 +217,53 @@ public sealed class WsasCoreFactoryTests
         Array.Sort(expected, StringComparer.Ordinal);
 
         CollectionAssert.AreEqual(expected, exportedTypeNames);
+        Assert.IsNull(typeof(IWsasCoreConfiguration).GetField("MinLineBytes", BindingFlags.Public | BindingFlags.Static));
+    }
+
+    [TestMethod(DisplayName = "Completes session lifecycle cleanly without leaking state when caller-supplied ILogger throws.")]
+    public async Task CreateAggregatorFactory_ThrowingLogger_DoesNotBreakSessionLifecycle()
+    {
+        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new ThrowingLoggerFactory());
+
+        await using IWeatherAggregator session = factory.Create("req-throwing-logger", enableMetrics: true);
+        byte[] payload = "hamburg"u8.Length > 0
+            ? "{\"stationName\":\"hamburg\",\"temperature\":12.0}\n"u8.ToArray()
+            : [];
+
+        Assert.IsTrue((await session.PushAsync(new ReadOnlySequence<byte>(payload), isCompleted: true)).TryGetValue(out _));
+        Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out AggregationSummary summary));
+        Assert.AreEqual(new AggregationSummary(1, 1), summary);
+
+        var pipe = new Pipe();
+        Assert.IsTrue((await session.WriteResultsAsync(pipe.Writer)).TryGetValue(out _));
+        await pipe.Writer.CompleteAsync();
+    }
+
+    private sealed class ThrowingLoggerFactory : ILoggerFactory
+    {
+        public void AddProvider(ILoggerProvider provider)
+        {
+        }
+
+        public ILogger CreateLogger(string categoryName) => new ThrowingLogger();
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class ThrowingLogger : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter)
+                => throw new InvalidOperationException("Simulated untrusted logger failure.");
+        }
     }
 }

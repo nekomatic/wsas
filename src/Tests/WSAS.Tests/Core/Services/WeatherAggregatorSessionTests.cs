@@ -364,4 +364,59 @@ public sealed class WeatherAggregatorSessionTests
         CollectionAssert.AreEqual(new[] { 1000, 1001, 1003, 1004 }, eventIds);
         Assert.IsTrue(loggerFactory.Entries.All(e => e.Message.Contains("req-log-1")));
     }
+
+    [TestMethod(DisplayName = "Rejects overlapping concurrent calls with InvalidState and defers Dispose cleanup until active WriteResultsAsync finishes.")]
+    public async Task ConcurrencyGuard_OverlappingCallsAndDeferredDispose_AreSafeAndIdempotent()
+    {
+        var options = new WsasCoreConfigurationSnapshot(flushBatchSize: 1);
+        (WeatherAggregatorSession session, TrackingStationAccumulator acc, RecordingLoggerFactory logs) = CreateSession(options);
+
+        byte[] payload =
+            "{\"stationName\":\"A\",\"temperature\":1.0}\n"u8.ToArray()
+            .Concat("{\"stationName\":\"B\",\"temperature\":2.0}\n"u8.ToArray())
+            .ToArray();
+
+        Assert.IsTrue((await session.PushAsync(new ReadOnlySequence<byte>(payload), isCompleted: true)).TryGetValue(out _));
+        Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out _));
+
+        // Pipe with pauseWriterThreshold=16 forces the first 1-line FlushAsync to pause until the reader drains.
+        var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 16, resumeWriterThreshold: 8));
+        Task<Result<AggregationError, Unit>> writeTask = session.WriteResultsAsync(pipe.Writer).AsTask();
+
+        // While WriteResultsAsync is paused in FlushAsync, overlapping calls must fail cleanly with InvalidState.
+        Assert.IsTrue((await session.PushAsync(ReadOnlySequence<byte>.Empty, isCompleted: false)).TryGetError(out AggregationError overlapPush));
+        Assert.AreEqual(AggregationErrorCode.InvalidState, overlapPush.Code);
+        Assert.IsTrue((await session.CompleteAsync()).TryGetError(out AggregationError overlapComplete));
+        Assert.AreEqual(AggregationErrorCode.InvalidState, overlapComplete.Code);
+        Assert.IsTrue((await session.WriteResultsAsync(new Pipe().Writer)).TryGetError(out AggregationError overlapWrite));
+        Assert.AreEqual(AggregationErrorCode.InvalidState, overlapWrite.Code);
+
+        // Concurrent Dispose() must defer cleanup until writeTask completes, without emitting EventId 1004 prematurely.
+        session.Dispose();
+        Assert.IsFalse(logs.Entries.Any(e => e.EventId.Id == 1004));
+
+        // Drain pipe reader first so WriteResultsAsync resumes and writes line 2 cleanly before Writer completes.
+        while (!writeTask.IsCompleted)
+        {
+            if (pipe.Reader.TryRead(out ReadResult read))
+            {
+                pipe.Reader.AdvanceTo(read.Buffer.End);
+            }
+            else
+            {
+                await Task.Delay(5);
+            }
+        }
+
+        Result<AggregationError, Unit> writeResult = await writeTask;
+        await pipe.Writer.CompleteAsync();
+        await pipe.Reader.CompleteAsync();
+        Assert.IsTrue(writeResult.TryGetValue(out _));
+
+        // Deferred cleanup has now run once.
+        Assert.AreEqual(1, acc.DisposeCount);
+        Assert.AreEqual(1, logs.Entries.Count(e => e.EventId.Id == 1004));
+        Assert.IsTrue(session.TryReadResults().TryGetError(out AggregationError postDisposeErr));
+        Assert.AreEqual(AggregationErrorCode.InvalidState, postDisposeErr.Code);
+    }
 }

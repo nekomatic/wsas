@@ -8,12 +8,12 @@ namespace WSAS.Core.Algorithms;
 
 internal static class StationName
 {
-    public const int MinByteLength = 1;
-    public const int MaxByteLength = 100;
-    public const int MaxFoldedByteBufferSize = 256;
+    internal const int MinByteLength = 1;
+    internal const int MaxByteLength = 100;
+    internal const int MaxFoldedByteBufferSize = 256;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Result<AggregationError, Unit> ValidateByteLength(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
+    internal static Result<AggregationError, Unit> ValidateByteLength(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
     {
         if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {
@@ -26,7 +26,7 @@ internal static class StationName
         return Result<AggregationError, Unit>.Ok(Unit.Value);
     }
 
-    public static Result<AggregationError, int> TryFoldToUtf8(
+    internal static Result<AggregationError, int> TryFoldToUtf8(
         ReadOnlySpan<byte> utf8Name,
         Span<byte> destination,
         long lineNumber = 0)
@@ -70,7 +70,7 @@ internal static class StationName
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong ComputeHash(ReadOnlySpan<byte> foldedUtf8, ulong seed)
+    internal static ulong ComputeHash(ReadOnlySpan<byte> foldedUtf8, ulong seed)
     {
         const ulong fnvOffsetBasis = 14695981039346656037UL;
         const ulong fnvPrime = 1099511628211UL;
@@ -92,7 +92,7 @@ internal static class StationName
         return hash;
     }
 
-    public static Result<AggregationError, string> TryToCamelCase(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
+    internal static Result<AggregationError, string> TryToCamelCase(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
     {
         if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {

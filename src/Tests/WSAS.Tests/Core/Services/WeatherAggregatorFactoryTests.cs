@@ -59,4 +59,18 @@ public sealed class WeatherAggregatorFactoryTests
         Assert.AreEqual(400, ids.Count);
         Assert.AreEqual(400, ids.Distinct(StringComparer.Ordinal).Count());
     }
+
+    [TestMethod(DisplayName = "Sanitizes control characters and clamps overly long correlation IDs supplied by callers.")]
+    public void Create_WithControlCharsOrLongCorrelationId_SanitizesAndClamps()
+    {
+        WeatherAggregatorFactory factory = CreateFactory();
+
+        using IWeatherAggregator sControl = factory.Create("req\r\nforged\0id");
+        using IWeatherAggregator sLong = factory.Create(new string('x', WeatherAggregatorFactory.MaxCorrelationIdLength + 32));
+        using IWeatherAggregator sOnlyControls = factory.Create("\r\n\t");
+
+        Assert.AreEqual("req__forged_id", sControl.CorrelationId);
+        Assert.AreEqual(WeatherAggregatorFactory.MaxCorrelationIdLength, sLong.CorrelationId.Length);
+        Assert.AreEqual("wsas-1", sOnlyControls.CorrelationId);
+    }
 }

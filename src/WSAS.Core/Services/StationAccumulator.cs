@@ -15,6 +15,7 @@ internal sealed class StationAccumulator : IStationAccumulator
 
     private readonly IStationNameNormalizer _normalizer;
     private readonly WsasCoreConfigurationSnapshot _options;
+    private readonly WsasCoreBufferPools _pools;
     private readonly ulong _hashSeed;
 
     private int[]? _buckets;
@@ -29,10 +30,14 @@ internal sealed class StationAccumulator : IStationAccumulator
     private int _keyArenaLength;
     private bool _disposed;
 
-    internal StationAccumulator(IStationNameNormalizer normalizer, WsasCoreConfigurationSnapshot options)
+    internal StationAccumulator(
+        IStationNameNormalizer normalizer,
+        WsasCoreConfigurationSnapshot options,
+        WsasCoreBufferPools? bufferPools = null)
     {
         _normalizer = normalizer;
         _options = options;
+        _pools = bufferPools ?? WsasCoreBufferPools.Default;
         // Per-session random seed prevents hash-flooding collisions.
         _hashSeed = (ulong)Random.Shared.NextInt64();
 
@@ -41,21 +46,29 @@ internal sealed class StationAccumulator : IStationAccumulator
         // Power-of-2 bitmask turns 64-bit hashes into bucket indexes.
         _bucketMask = _bucketCount - 1;
 
-        _buckets = ArrayPool<int>.Shared.Rent(_bucketCount);
-        Array.Clear(_buckets, 0, _bucketCount);
+        try
+        {
+            _buckets = _pools.Buckets.Rent(_bucketCount);
+            Array.Clear(_buckets, 0, _bucketCount);
 
-        _slots = ArrayPool<StationSlot>.Shared.Rent(_slotCapacity);
-        _camelCaseNames = ArrayPool<string>.Shared.Rent(_slotCapacity);
+            _slots = _pools.Slots.Rent(_slotCapacity);
+            _camelCaseNames = _pools.Names.Rent(_slotCapacity);
 
-        int initialArenaSize = (int)Math.Min(
-            int.MaxValue,
-            Math.Max(256L, (long)_slotCapacity * DefaultAverageKeyBytes));
-        _keyArena = ArrayPool<byte>.Shared.Rent(initialArenaSize);
+            int initialArenaSize = (int)Math.Min(
+                int.MaxValue,
+                Math.Max(256L, (long)_slotCapacity * DefaultAverageKeyBytes));
+            _keyArena = _pools.KeyArenas.Rent(initialArenaSize);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public int Count => _disposed ? 0 : _count;
 
-    public bool IsDisposed => _disposed;
+    internal bool IsDisposed => _disposed;
 
     public Result<AggregationError, Unit> TryRecord(
         ReadOnlySpan<byte> utf8StationName,
@@ -231,19 +244,24 @@ internal sealed class StationAccumulator : IStationAccumulator
 
         if (_buckets is not null)
         {
-            ArrayPool<int>.Shared.Return(_buckets, clearArray: false);
+            _pools.Buckets.Return(_buckets, clearArray: false);
             _buckets = null;
         }
 
         if (_slots is not null)
         {
-            ArrayPool<StationSlot>.Shared.Return(_slots, clearArray: false);
+            _pools.Slots.Return(_slots, clearArray: false);
             _slots = null;
         }
 
         if (_keyArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_keyArena, clearArray: false);
+            if (_keyArenaLength > 0)
+            {
+                Array.Clear(_keyArena, 0, _keyArenaLength);
+            }
+
+            _pools.KeyArenas.Return(_keyArena, clearArray: false);
             _keyArena = null;
         }
 
@@ -255,7 +273,7 @@ internal sealed class StationAccumulator : IStationAccumulator
                 Array.Clear(_camelCaseNames, 0, _count);
             }
 
-            ArrayPool<string>.Shared.Return(_camelCaseNames, clearArray: false);
+            _pools.Names.Return(_camelCaseNames, clearArray: false);
             _camelCaseNames = null;
         }
 
@@ -339,9 +357,14 @@ internal sealed class StationAccumulator : IStationAccumulator
                 newSize = newSize <= int.MaxValue / 2 ? newSize * 2 : required;
             }
 
-            byte[] newArena = ArrayPool<byte>.Shared.Rent(newSize);
+            byte[] newArena = _pools.KeyArenas.Rent(newSize);
             Buffer.BlockCopy(arena, 0, newArena, 0, _keyArenaLength);
-            ArrayPool<byte>.Shared.Return(arena, clearArray: false);
+            if (_keyArenaLength > 0)
+            {
+                Array.Clear(arena, 0, _keyArenaLength);
+            }
+
+            _pools.KeyArenas.Return(arena, clearArray: false);
             _keyArena = newArena;
             arena = newArena;
         }
@@ -360,15 +383,25 @@ internal sealed class StationAccumulator : IStationAccumulator
             newCapacity = _slotCapacity + 1;
         }
 
-        StationSlot[] newSlots = ArrayPool<StationSlot>.Shared.Rent(newCapacity);
+        StationSlot[] newSlots = _pools.Slots.Rent(newCapacity);
+        string[] newNames;
+        try
+        {
+            newNames = _pools.Names.Rent(newCapacity);
+        }
+        catch
+        {
+            _pools.Slots.Return(newSlots, clearArray: false);
+            throw;
+        }
+
         Array.Copy(_slots!, 0, newSlots, 0, _count);
-        ArrayPool<StationSlot>.Shared.Return(_slots!, clearArray: false);
+        _pools.Slots.Return(_slots!, clearArray: false);
         _slots = newSlots;
 
-        string[] newNames = ArrayPool<string>.Shared.Rent(newCapacity);
         Array.Copy(_camelCaseNames!, 0, newNames, 0, _count);
         Array.Clear(_camelCaseNames!, 0, _count);
-        ArrayPool<string>.Shared.Return(_camelCaseNames!, clearArray: false);
+        _pools.Names.Return(_camelCaseNames!, clearArray: false);
         _camelCaseNames = newNames;
 
         _slotCapacity = newCapacity;
@@ -379,14 +412,14 @@ internal sealed class StationAccumulator : IStationAccumulator
         int newBucketCount = _bucketCount * 2;
         int newMask = newBucketCount - 1;
 
-        int[] newBuckets = ArrayPool<int>.Shared.Rent(newBucketCount);
+        int[] newBuckets = _pools.Buckets.Rent(newBucketCount);
         StationHashTable.RehashBuckets(
             _slots.AsSpan(0, _count),
             _count,
             newBuckets.AsSpan(0, newBucketCount),
             newMask);
 
-        ArrayPool<int>.Shared.Return(_buckets!, clearArray: false);
+        _pools.Buckets.Return(_buckets!, clearArray: false);
         _buckets = newBuckets;
         _bucketCount = newBucketCount;
         _bucketMask = newMask;

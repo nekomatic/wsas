@@ -116,4 +116,38 @@ public sealed class WsasCoreConfigurationValidatorTests
         Assert.IsNotNull(invalidError);
         Assert.Contains("MaxLineBytes", invalidError);
     }
+
+    [TestMethod(DisplayName = "Accepts inclusive upper boundary values for MaxUniqueStations, MaxLineBytes, and FlushBatchSize.")]
+    public void TryValidate_AcceptsInclusiveUpperBoundaries()
+    {
+        var snapshot = new WsasCoreConfigurationSnapshot(
+            initialCapacity: 1_024,
+            maxUniqueStations: WsasCoreConfigurationValidator.MaxAllowedUniqueStations,
+            maxLineBytes: WsasCoreConfigurationValidator.MaxAllowedLineBytes,
+            roundingMode: MidpointRounding.AwayFromZero,
+            flushBatchSize: WsasCoreConfigurationValidator.MaxAllowedFlushBatchSize,
+            maxRecords: IWsasCoreConfiguration.DefaultMaxRecords);
+
+        Assert.IsTrue(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
+        Assert.IsNull(error);
+    }
+
+    [TestMethod(DisplayName = "Rejects configuration values exceeding MaxUniqueStations, MaxLineBytes, or FlushBatchSize upper bounds.")]
+    public void TryValidate_RejectsValuesAboveUpperBounds()
+    {
+        var tooManyStations = new WsasCoreConfigurationSnapshot(
+            maxUniqueStations: WsasCoreConfigurationValidator.MaxAllowedUniqueStations + 1);
+        Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(tooManyStations, out string? stationsErr));
+        Assert.Contains("MaxUniqueStations", stationsErr!);
+
+        var lineTooLarge = new WsasCoreConfigurationSnapshot(
+            maxLineBytes: WsasCoreConfigurationValidator.MaxAllowedLineBytes + 1);
+        Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(lineTooLarge, out string? lineErr));
+        Assert.Contains("MaxLineBytes", lineErr!);
+
+        var batchTooLarge = new WsasCoreConfigurationSnapshot(
+            flushBatchSize: WsasCoreConfigurationValidator.MaxAllowedFlushBatchSize + 1);
+        Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(batchTooLarge, out string? batchErr));
+        Assert.Contains("FlushBatchSize", batchErr!);
+    }
 }

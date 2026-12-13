@@ -63,16 +63,18 @@ public static class WsasCoreFactory
         WsasCoreConfigurationSnapshot snapshot,
         ILoggerFactory? loggerFactory)
     {
+        WsasCoreBufferPools bufferPools = WsasCoreBufferPools.CreateFor(snapshot);
         StationNameNormalizer normalizer = new();
         JsonlRecordParser parser = new();
         JsonlResultWriter writer = new(snapshot);
-        StationAccumulatorFactory accumulatorFactory = new(normalizer, snapshot);
+        StationAccumulatorFactory accumulatorFactory = new(normalizer, snapshot, bufferPools);
 
         return new WeatherAggregatorFactory(
             parser,
             accumulatorFactory,
             writer,
             snapshot,
-            loggerFactory ?? NullLoggerFactory.Instance);
+            loggerFactory ?? NullLoggerFactory.Instance,
+            bufferPools.LineBuffers);
     }
 }

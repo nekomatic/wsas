@@ -7,7 +7,7 @@ namespace WSAS.Core.Configuration;
 /// </summary>
 internal sealed class WsasCoreConfigurationSnapshot
 {
-    public static WsasCoreConfigurationSnapshot Default { get; } = new();
+    internal static WsasCoreConfigurationSnapshot Default { get; } = new();
 
     internal WsasCoreConfigurationSnapshot(
         int initialCapacity = IWsasCoreConfiguration.DefaultInitialCapacity,
@@ -25,19 +25,19 @@ internal sealed class WsasCoreConfigurationSnapshot
         MaxRecords = maxRecords;
     }
 
-    public int InitialCapacity { get; }
+    internal int InitialCapacity { get; }
 
-    public int MaxUniqueStations { get; }
+    internal int MaxUniqueStations { get; }
 
-    public int MaxLineBytes { get; }
+    internal int MaxLineBytes { get; }
 
-    public MidpointRounding RoundingMode { get; }
+    internal MidpointRounding RoundingMode { get; }
 
-    public int FlushBatchSize { get; }
+    internal int FlushBatchSize { get; }
 
-    public long MaxRecords { get; }
+    internal long MaxRecords { get; }
 
-    public static WsasCoreConfigurationSnapshot CloneFrom(IWsasCoreConfiguration configuration)
+    internal static WsasCoreConfigurationSnapshot CloneFrom(IWsasCoreConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 

@@ -5,8 +5,8 @@ namespace WSAS.Core.Models;
 [StructLayout(LayoutKind.Sequential)]
 internal struct StationSlot(ulong hash, int keyOffset, int keyLength, StationStats stats)
 {
-    public readonly ulong Hash = hash;
-    public readonly int KeyOffset = keyOffset;
-    public readonly int KeyLength = keyLength;
-    public StationStats Stats = stats;
+    internal readonly ulong Hash = hash;
+    internal readonly int KeyOffset = keyOffset;
+    internal readonly int KeyLength = keyLength;
+    internal StationStats Stats = stats;
 }

@@ -24,16 +24,23 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         Disposed
     }
 
+    private const int OpIdle = 0;
+    private const int OpActive = 1;
+    private const int OpDisposePending = 2;
+    private const int OpDisposed = 3;
+
     private readonly IJsonlRecordParser _parser;
     private readonly IJsonlResultWriter _writer;
     private readonly WsasCoreConfigurationSnapshot _options;
     private readonly ILogger _logger;
+    private readonly ArrayPool<byte> _lineBufferPool;
     private readonly bool _metricsEnabled;
     private readonly long _sessionCreatedTimestamp;
 
     private IStationAccumulator? _accumulator;
     private StationAggregateEntry[]? _sortedResults;
-    private SessionState _state;
+    private int _state;
+    private int _opState;
     private long _physicalLineNumber;
     private long _recordsProcessed;
     private long _parseAndAccumulateTicks;
@@ -50,7 +57,8 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         IJsonlResultWriter writer,
         WsasCoreConfigurationSnapshot options,
         ILogger logger,
-        bool enableMetrics = false)
+        bool enableMetrics = false,
+        ArrayPool<byte>? lineBufferPool = null)
     {
         CorrelationId = correlationId;
         _parser = parser;
@@ -58,15 +66,17 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         _writer = writer;
         _options = options;
         _logger = logger;
+        _lineBufferPool = lineBufferPool ?? WsasCoreBufferPools.Default.LineBuffers;
         _metricsEnabled = enableMetrics;
-        _state = SessionState.AcceptingInput;
+        _state = (int)SessionState.AcceptingInput;
+        _opState = OpIdle;
 
-        WsasCoreLogMessages.SessionCreated(_logger, CorrelationId);
         if (_metricsEnabled)
         {
             _sessionCreatedTimestamp = Stopwatch.GetTimestamp();
-            WsasCoreLogMessages.SessionMetricsEnabledWarning(_logger, CorrelationId);
         }
+
+        TryLogSessionCreated();
     }
 
     public string CorrelationId { get; }
@@ -76,34 +86,40 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         bool isCompleted = false,
         CancellationToken cancellationToken = default)
     {
-        if (_state != SessionState.AcceptingInput)
+        if (!TryEnterOperation(out AggregationError opError))
         {
-            return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
-                AggregationErrorCode.InvalidState,
-                $"Cannot push input while session is in state '{_state}'.",
-                _physicalLineNumber)));
-        }
-
-        if (_inputCompleted)
-        {
-            return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
-                AggregationErrorCode.InvalidState,
-                "Cannot push additional chunks after final stream chunk was already processed.",
-                _physicalLineNumber)));
-        }
-
-        if (cancellationToken.IsCancellationRequested)
-        {
-            var cancelErr = new AggregationError(
-                AggregationErrorCode.Canceled,
-                "Input push was canceled.",
-                _physicalLineNumber);
-            FaultAndDispose(cancelErr);
-            return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(cancelErr));
+            return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(opError));
         }
 
         try
         {
+            var currentState = (SessionState)Volatile.Read(ref _state);
+            if (currentState != SessionState.AcceptingInput)
+            {
+                return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
+                    AggregationErrorCode.InvalidState,
+                    $"Cannot push input while session is in state '{currentState}'.",
+                    _physicalLineNumber)));
+            }
+
+            if (_inputCompleted)
+            {
+                return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
+                    AggregationErrorCode.InvalidState,
+                    "Cannot push additional chunks after final stream chunk was already processed.",
+                    _physicalLineNumber)));
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                var cancelErr = new AggregationError(
+                    AggregationErrorCode.Canceled,
+                    "Input push was canceled.",
+                    _physicalLineNumber);
+                FaultAndDispose(cancelErr);
+                return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(cancelErr));
+            }
+
             long chunkStart = _metricsEnabled ? Stopwatch.GetTimestamp() : 0;
             Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
             var consumer = new SessionLineConsumer(_parser, _accumulator!);
@@ -113,6 +129,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                     isCompleted,
                     _options.MaxLineBytes,
                     _options.MaxRecords,
+                    _lineBufferPool,
                     unescapeScratch,
                     ref _physicalLineNumber,
                     ref _recordsProcessed,
@@ -144,7 +161,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         }
         catch (Exception ex)
         {
-            WsasCoreLogMessages.UnexpectedFailure(_logger, CorrelationId, ex);
+            TryLogUnexpectedFailure(ex);
             var unexpectedErr = new AggregationError(
                 AggregationErrorCode.UnexpectedFailure,
                 "Unexpected failure while processing input chunk.",
@@ -152,41 +169,51 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             FaultAndDispose(unexpectedErr);
             return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(unexpectedErr));
         }
+        finally
+        {
+            ExitOperation();
+        }
     }
 
     public ValueTask<Result<AggregationError, AggregationSummary>> CompleteAsync(
         CancellationToken cancellationToken = default)
     {
-        if (_state != SessionState.AcceptingInput)
+        if (!TryEnterOperation(out AggregationError opError))
         {
-            return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(new AggregationError(
-                AggregationErrorCode.InvalidState,
-                $"Cannot complete session in state '{_state}'.",
-                _physicalLineNumber)));
-        }
-
-        if (cancellationToken.IsCancellationRequested)
-        {
-            var cancelErr = new AggregationError(
-                AggregationErrorCode.Canceled,
-                "Aggregation completion was canceled.",
-                _physicalLineNumber);
-            FaultAndDispose(cancelErr);
-            return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(cancelErr));
-        }
-
-        if (_hasUnconsumedTail)
-        {
-            var tailErr = new AggregationError(
-                AggregationErrorCode.InvalidState,
-                "Unconsumed partial line remains; pass isCompleted: true on the final PushAsync call before completing.",
-                _physicalLineNumber + 1);
-            FaultAndDispose(tailErr);
-            return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(tailErr));
+            return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(opError));
         }
 
         try
         {
+            var currentState = (SessionState)Volatile.Read(ref _state);
+            if (currentState != SessionState.AcceptingInput)
+            {
+                return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(new AggregationError(
+                    AggregationErrorCode.InvalidState,
+                    $"Cannot complete session in state '{currentState}'.",
+                    _physicalLineNumber)));
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                var cancelErr = new AggregationError(
+                    AggregationErrorCode.Canceled,
+                    "Aggregation completion was canceled.",
+                    _physicalLineNumber);
+                FaultAndDispose(cancelErr);
+                return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(cancelErr));
+            }
+
+            if (_hasUnconsumedTail)
+            {
+                var tailErr = new AggregationError(
+                    AggregationErrorCode.InvalidState,
+                    "Unconsumed partial line remains; pass isCompleted: true on the final PushAsync call before completing.",
+                    _physicalLineNumber + 1);
+                FaultAndDispose(tailErr);
+                return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(tailErr));
+            }
+
             long completeStart = _metricsEnabled ? Stopwatch.GetTimestamp() : 0;
             Result<AggregationError, StationAggregateEntry[]> sortedResult = _accumulator!.BuildSortedResults();
             if (!sortedResult.TryGetValue(out StationAggregateEntry[]? entries))
@@ -202,10 +229,10 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             _accumulator.Dispose();
             _accumulator = null;
             _inputCompleted = true;
-            _state = SessionState.Completed;
+            Volatile.Write(ref _state, (int)SessionState.Completed);
 
             var summary = new AggregationSummary(_recordsProcessed, entries.Length);
-            WsasCoreLogMessages.SessionCompleted(_logger, CorrelationId, summary.LinesProcessed, summary.UniqueStations);
+            TryLogSessionCompleted(summary.LinesProcessed, summary.UniqueStations);
 
             if (_metricsEnabled)
             {
@@ -231,20 +258,14 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                     TotalSessionMs: null);
                 _hasMetrics = true;
 
-                WsasCoreLogMessages.SessionComputationMetrics(
-                    _logger,
-                    CorrelationId,
-                    _recordsProcessed,
-                    payloadWallMs,
-                    parseAndAccumulateMs,
-                    avgRecordNs);
+                TryLogComputationMetrics(_recordsProcessed, payloadWallMs, parseAndAccumulateMs, avgRecordNs);
             }
 
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Ok(summary));
         }
         catch (Exception ex)
         {
-            WsasCoreLogMessages.UnexpectedFailure(_logger, CorrelationId, ex);
+            TryLogUnexpectedFailure(ex);
             var unexpectedErr = new AggregationError(
                 AggregationErrorCode.UnexpectedFailure,
                 "Unexpected failure while completing aggregation session.",
@@ -252,40 +273,50 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             FaultAndDispose(unexpectedErr);
             return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(unexpectedErr));
         }
+        finally
+        {
+            ExitOperation();
+        }
     }
 
     public async ValueTask<Result<AggregationError, Unit>> WriteResultsAsync(
         PipeWriter destination,
         CancellationToken cancellationToken = default)
     {
-        if (_state != SessionState.Completed || _sortedResults is null)
+        if (!TryEnterOperation(out AggregationError opError))
         {
-            return Result<AggregationError, Unit>.Err(new AggregationError(
-                AggregationErrorCode.InvalidState,
-                $"Cannot write results while session is in state '{_state}'."));
-        }
-
-        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-        if (destination is null)
-        {
-            return Result<AggregationError, Unit>.Err(new AggregationError(
-                AggregationErrorCode.InvalidState,
-                "Destination PipeWriter must not be null."));
+            return Result<AggregationError, Unit>.Err(opError);
         }
 
         try
         {
+            var currentState = (SessionState)Volatile.Read(ref _state);
+            if (currentState != SessionState.Completed || _sortedResults is null)
+            {
+                return Result<AggregationError, Unit>.Err(new AggregationError(
+                    AggregationErrorCode.InvalidState,
+                    $"Cannot write results while session is in state '{currentState}'."));
+            }
+
+            // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+            if (destination is null)
+            {
+                return Result<AggregationError, Unit>.Err(new AggregationError(
+                    AggregationErrorCode.InvalidState,
+                    "Destination PipeWriter must not be null."));
+            }
+
             Result<AggregationError, Unit> writeResult = await _writer
                 .WriteAsync(_sortedResults, destination, cancellationToken)
                 .ConfigureAwait(false);
 
             if (writeResult.TryGetError(out AggregationError writeErr))
             {
-                WsasCoreLogMessages.SessionFailed(_logger, CorrelationId, writeErr.Code, writeErr.LineNumber, writeErr.Message);
+                TryLogSessionFailed(writeErr);
                 return Result<AggregationError, Unit>.Err(writeErr);
             }
 
-            WsasCoreLogMessages.ResultsWritten(_logger, CorrelationId, _sortedResults.Length);
+            TryLogResultsWritten(_sortedResults.Length);
 
             if (_metricsEnabled)
             {
@@ -299,12 +330,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                     TotalSessionMs = totalSessionMs
                 };
 
-                WsasCoreLogMessages.SessionResponseMetrics(
-                    _logger,
-                    CorrelationId,
-                    _sortedResults.Length,
-                    responseGenerationMs,
-                    totalSessionMs);
+                TryLogResponseMetrics(_sortedResults.Length, responseGenerationMs, totalSessionMs);
             }
 
             return Result<AggregationError, Unit>.Ok(Unit.Value);
@@ -317,21 +343,30 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         }
         catch (Exception ex)
         {
-            WsasCoreLogMessages.UnexpectedFailure(_logger, CorrelationId, ex);
+            TryLogUnexpectedFailure(ex);
             return Result<AggregationError, Unit>.Err(new AggregationError(
                 AggregationErrorCode.UnexpectedFailure,
                 "Unexpected failure while writing JSONL results."));
+        }
+        finally
+        {
+            ExitOperation();
         }
     }
 
     public Result<AggregationError, IAsyncEnumerable<StationAggregateResult>> TryReadResults(
         CancellationToken cancellationToken = default)
     {
-        if (_state != SessionState.Completed || _sortedResults is null)
+        int opState = Volatile.Read(ref _opState);
+        var currentState = (SessionState)Volatile.Read(ref _state);
+        if (opState is OpDisposePending or OpDisposed || currentState != SessionState.Completed || _sortedResults is null)
         {
+            SessionState displayState = opState is OpDisposePending or OpDisposed
+                ? SessionState.Disposed
+                : currentState;
             return Result<AggregationError, IAsyncEnumerable<StationAggregateResult>>.Err(new AggregationError(
                 AggregationErrorCode.InvalidState,
-                $"Cannot read results while session is in state '{_state}'."));
+                $"Cannot read results while session is in state '{displayState}'."));
         }
 
         if (cancellationToken.IsCancellationRequested)
@@ -347,7 +382,9 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
     public bool TryGetMetrics(out AggregationMetrics metrics)
     {
-        if (!_metricsEnabled || !_hasMetrics || _state != SessionState.Completed)
+        int opState = Volatile.Read(ref _opState);
+        var currentState = (SessionState)Volatile.Read(ref _state);
+        if (opState is OpDisposePending or OpDisposed || !_metricsEnabled || !_hasMetrics || currentState != SessionState.Completed)
         {
             metrics = default;
             return false;
@@ -359,18 +396,30 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
     public void Dispose()
     {
-        if (_state == SessionState.Disposed)
+        while (true)
         {
-            return;
-        }
+            int current = Volatile.Read(ref _opState);
+            if (current is OpDisposed or OpDisposePending)
+            {
+                return;
+            }
 
-        _state = SessionState.Disposed;
-        _accumulator?.Dispose();
-        _accumulator = null;
-        _sortedResults = null;
-        _hasMetrics = false;
-        _metrics = default;
-        WsasCoreLogMessages.SessionDisposed(_logger, CorrelationId);
+            if (current == OpIdle)
+            {
+                if (Interlocked.CompareExchange(ref _opState, OpDisposed, OpIdle) == OpIdle)
+                {
+                    CleanupResources();
+                    return;
+                }
+
+                continue;
+            }
+
+            if (Interlocked.CompareExchange(ref _opState, OpDisposePending, OpActive) == OpActive)
+            {
+                return;
+            }
+        }
     }
 
     public ValueTask DisposeAsync()
@@ -415,13 +464,155 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
     private void FaultAndDispose(AggregationError error)
     {
-        _state = SessionState.Faulted;
+        Volatile.Write(ref _state, (int)SessionState.Faulted);
         _accumulator?.Dispose();
         _accumulator = null;
         _sortedResults = null;
         _hasMetrics = false;
         _metrics = default;
-        WsasCoreLogMessages.SessionFailed(_logger, CorrelationId, error.Code, error.LineNumber, error.Message);
+        TryLogSessionFailed(error);
+    }
+
+    private void CleanupResources()
+    {
+        Volatile.Write(ref _state, (int)SessionState.Disposed);
+        _accumulator?.Dispose();
+        _accumulator = null;
+        _sortedResults = null;
+        _hasMetrics = false;
+        _metrics = default;
+        TryLogSessionDisposed();
+    }
+
+    private bool TryEnterOperation(out AggregationError error)
+    {
+        int prior = Interlocked.CompareExchange(ref _opState, OpActive, OpIdle);
+        if (prior == OpIdle)
+        {
+            error = default;
+            return true;
+        }
+
+        long line = Volatile.Read(ref _physicalLineNumber);
+        error = prior == OpActive
+            ? new AggregationError(
+                AggregationErrorCode.InvalidState,
+                "Concurrent operations on the same weather aggregator session are not supported.",
+                line)
+            : new AggregationError(
+                AggregationErrorCode.InvalidState,
+                "Cannot access session after it has been disposed.",
+                line);
+        return false;
+    }
+
+    private void ExitOperation()
+    {
+        if (Interlocked.CompareExchange(ref _opState, OpIdle, OpActive) == OpDisposePending &&
+            Interlocked.Exchange(ref _opState, OpDisposed) == OpDisposePending)
+        {
+            CleanupResources();
+        }
+    }
+
+    private void TryLogSessionCreated()
+    {
+        try
+        {
+            WsasCoreLogMessages.SessionCreated(_logger, CorrelationId);
+            if (_metricsEnabled)
+            {
+                WsasCoreLogMessages.SessionMetricsEnabledWarning(_logger, CorrelationId);
+            }
+        }
+        catch
+        {
+            // Untrusted ILogger failures must not leak pooled buffers or abort lifecycle transitions.
+        }
+    }
+
+    private void TryLogSessionCompleted(long linesProcessed, int uniqueStations)
+    {
+        try
+        {
+            WsasCoreLogMessages.SessionCompleted(_logger, CorrelationId, linesProcessed, uniqueStations);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
+    }
+
+    private void TryLogComputationMetrics(long recordsProcessed, double payloadWallMs, double parseAndAccumulateMs, double avgRecordNs)
+    {
+        try
+        {
+            WsasCoreLogMessages.SessionComputationMetrics(_logger, CorrelationId, recordsProcessed, payloadWallMs, parseAndAccumulateMs, avgRecordNs);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
+    }
+
+    private void TryLogResultsWritten(int uniqueStations)
+    {
+        try
+        {
+            WsasCoreLogMessages.ResultsWritten(_logger, CorrelationId, uniqueStations);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
+    }
+
+    private void TryLogResponseMetrics(int uniqueStations, double responseGenerationMs, double totalSessionMs)
+    {
+        try
+        {
+            WsasCoreLogMessages.SessionResponseMetrics(_logger, CorrelationId, uniqueStations, responseGenerationMs, totalSessionMs);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
+    }
+
+    private void TryLogSessionFailed(in AggregationError error)
+    {
+        try
+        {
+            WsasCoreLogMessages.SessionFailed(_logger, CorrelationId, error.Code, error.LineNumber, error.Message);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
+    }
+
+    private void TryLogSessionDisposed()
+    {
+        try
+        {
+            WsasCoreLogMessages.SessionDisposed(_logger, CorrelationId);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
+    }
+
+    private void TryLogUnexpectedFailure(Exception exception)
+    {
+        try
+        {
+            WsasCoreLogMessages.UnexpectedFailure(_logger, CorrelationId, exception);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
     }
 
     private sealed class StationResultAsyncEnumerable(
@@ -459,7 +650,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                 defaultToken.ThrowIfCancellationRequested();
                 enumerationToken.ThrowIfCancellationRequested();
 
-                if (session._state != SessionState.Completed)
+                if ((SessionState)Volatile.Read(ref session._state) != SessionState.Completed)
                 {
                     return ValueTask.FromResult(false);
                 }

@@ -4,13 +4,17 @@ namespace WSAS.Core.Configuration;
 
 internal static class WsasCoreConfigurationValidator
 {
-    public static bool TryValidate(
+    internal const int MaxAllowedUniqueStations = 10_000_000;
+    internal const int MaxAllowedLineBytes = 1_048_576;
+    internal const int MaxAllowedFlushBatchSize = 1_000_000;
+
+    internal static bool TryValidate(
         WsasCoreConfigurationSnapshot configuration,
         [MaybeNullWhen(true)] out string error)
     {
-        if (configuration.MaxUniqueStations <= 0)
+        if (configuration.MaxUniqueStations <= 0 || configuration.MaxUniqueStations > MaxAllowedUniqueStations)
         {
-            error = $"MaxUniqueStations ({configuration.MaxUniqueStations}) must be positive.";
+            error = $"MaxUniqueStations ({configuration.MaxUniqueStations}) must be between 1 and {MaxAllowedUniqueStations}.";
             return false;
         }
 
@@ -20,9 +24,9 @@ internal static class WsasCoreConfigurationValidator
             return false;
         }
 
-        if (configuration.MaxLineBytes < IWsasCoreConfiguration.MinLineBytes)
+        if (configuration.MaxLineBytes < IWsasCoreConfiguration.MinLineBytes || configuration.MaxLineBytes > MaxAllowedLineBytes)
         {
-            error = $"MaxLineBytes ({configuration.MaxLineBytes}) must be at least {IWsasCoreConfiguration.MinLineBytes} bytes.";
+            error = $"MaxLineBytes ({configuration.MaxLineBytes}) must be between {IWsasCoreConfiguration.MinLineBytes} and {MaxAllowedLineBytes} bytes.";
             return false;
         }
 
@@ -32,9 +36,9 @@ internal static class WsasCoreConfigurationValidator
             return false;
         }
 
-        if (configuration.FlushBatchSize < 1)
+        if (configuration.FlushBatchSize < 1 || configuration.FlushBatchSize > MaxAllowedFlushBatchSize)
         {
-            error = $"FlushBatchSize ({configuration.FlushBatchSize}) must be at least 1.";
+            error = $"FlushBatchSize ({configuration.FlushBatchSize}) must be between 1 and {MaxAllowedFlushBatchSize}.";
             return false;
         }
 

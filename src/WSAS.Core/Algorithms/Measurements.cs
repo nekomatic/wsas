@@ -4,16 +4,16 @@ namespace WSAS.Core.Algorithms;
 
 internal static class Measurements
 {
-    public const short MinValidTenths = -999;
-    public const short MaxValidTenths = 999;
-    public const int MaxFormattedByteLength = 5; // "-99.9"
+    internal const short MinValidTenths = -999;
+    internal const short MaxValidTenths = 999;
+    internal const int MaxFormattedByteLength = 5; // "-99.9"
 
     // Single unsigned comparison checks [-999, 999] tenths in one branch.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool IsValidTenths(short tenths)
+    internal static bool IsValidTenths(short tenths)
         => (uint)(tenths - MinValidTenths) <= MaxValidTenths - MinValidTenths;
 
-    public static bool TryParseTenths(ReadOnlySpan<byte> utf8Bytes, out short tenths)
+    internal static bool TryParseTenths(ReadOnlySpan<byte> utf8Bytes, out short tenths)
     {
         tenths = 0;
         int len = utf8Bytes.Length;
@@ -94,7 +94,7 @@ internal static class Measurements
         return true;
     }
 
-    public static bool TryFormatTenths(short tenths, Span<byte> destination, out int bytesWritten)
+    internal static bool TryFormatTenths(short tenths, Span<byte> destination, out int bytesWritten)
     {
         bytesWritten = 0;
         if (!IsValidTenths(tenths) || destination.Length < MaxFormattedByteLength)
@@ -132,7 +132,7 @@ internal static class Measurements
 
     // Scale = 1 guarantees exact base-10 representation and preserves trailing '.0'.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static decimal TenthsToDecimal(short tenths)
+    internal static decimal TenthsToDecimal(short tenths)
     {
         bool isNegative = tenths < 0;
         int abs = isNegative ? -tenths : tenths;

@@ -6,13 +6,13 @@ namespace WSAS.Core.Models;
 [StructLayout(LayoutKind.Sequential)]
 internal struct StationStats
 {
-    public long SumTenths;
-    public long Count;
-    public short MinTenths;
-    public short MaxTenths;
+    internal long SumTenths;
+    internal long Count;
+    internal short MinTenths;
+    internal short MaxTenths;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static StationStats Create(short firstTenths) => new()
+    internal static StationStats Create(short firstTenths) => new()
     {
         SumTenths = firstTenths,
         Count = 1,
@@ -21,7 +21,7 @@ internal struct StationStats
     };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Record(short tenths)
+    internal void Record(short tenths)
     {
         SumTenths += tenths;
         Count++;
@@ -36,7 +36,7 @@ internal struct StationStats
         }
     }
 
-    public void Merge(in StationStats other)
+    internal void Merge(in StationStats other)
     {
         if (other.Count <= 0)
         {
@@ -62,7 +62,7 @@ internal struct StationStats
         }
     }
 
-    public readonly bool TryComputeMeanTenths(MidpointRounding roundingMode, out short meanTenths)
+    internal readonly bool TryComputeMeanTenths(MidpointRounding roundingMode, out short meanTenths)
     {
         meanTenths = 0;
         if (Count <= 0 || roundingMode is not (MidpointRounding.AwayFromZero or MidpointRounding.ToEven))

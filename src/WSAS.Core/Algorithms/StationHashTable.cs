@@ -9,7 +9,7 @@ internal static class StationHashTable
     private const int MaxBucketCount = 1 << 30;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static int ComputeInitialBucketCount(int initialCapacity)
+    internal static int ComputeInitialBucketCount(int initialCapacity)
     {
         // Round 2x initial capacity up to a power of 2 for <= 50% starting load.
         ulong minBuckets = (ulong)Math.Max(2, initialCapacity) * 2UL;
@@ -18,10 +18,10 @@ internal static class StationHashTable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool ShouldGrowBuckets(int nextSlotCount, int bucketCount)
+    internal static bool ShouldGrowBuckets(int nextSlotCount, int bucketCount)
         => nextSlotCount * 2L > bucketCount;
 
-    public static int FindSlotIndex(
+    internal static int FindSlotIndex(
         ReadOnlySpan<int> buckets,
         ReadOnlySpan<StationSlot> slots,
         ReadOnlySpan<byte> keyArena,
@@ -59,7 +59,7 @@ internal static class StationHashTable
         return int.MinValue;
     }
 
-    public static int FindEmptyBucketIndex(
+    internal static int FindEmptyBucketIndex(
         ReadOnlySpan<int> buckets,
         int bucketMask,
         ulong hash)
@@ -80,7 +80,7 @@ internal static class StationHashTable
         return -1;
     }
 
-    public static void RehashBuckets(
+    internal static void RehashBuckets(
         ReadOnlySpan<StationSlot> slots,
         int count,
         Span<int> newBuckets,

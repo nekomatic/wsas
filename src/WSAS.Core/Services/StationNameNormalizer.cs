@@ -8,9 +8,9 @@ namespace WSAS.Core.Services;
 
 internal sealed class StationNameNormalizer : IStationNameNormalizer
 {
-    public const int MinByteLength = StationName.MinByteLength;
-    public const int MaxByteLength = StationName.MaxByteLength;
-    public const int MaxFoldedByteBufferSize = StationName.MaxFoldedByteBufferSize;
+    internal const int MinByteLength = StationName.MinByteLength;
+    internal const int MaxByteLength = StationName.MaxByteLength;
+    internal const int MaxFoldedByteBufferSize = StationName.MaxFoldedByteBufferSize;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Result<AggregationError, Unit> ValidateByteLength(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
