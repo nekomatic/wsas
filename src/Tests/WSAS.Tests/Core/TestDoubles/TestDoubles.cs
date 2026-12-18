@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
+using System.IO.Pipelines;
+using System.Text;
 using Microsoft.Extensions.Logging;
+using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
-using WSAS.Core.Algorithms;
 using WSAS.Core.Configuration;
-using WSAS.Core.Models;
-using WSAS.Core.Services;
-using WSAS.Core.Services.Abstractions;
 
 namespace WSAS.Tests.Core.TestDoubles;
 
@@ -71,58 +70,6 @@ internal sealed class RecordingLoggerFactory : ILoggerFactory
     }
 }
 
-internal sealed class CustomHashNormalizer : IStationNameNormalizer
-{
-    private readonly Func<byte[], ulong, ulong> _hashSelector;
-
-    public CustomHashNormalizer(Func<byte[], ulong, ulong> hashSelector)
-    {
-        _hashSelector = hashSelector;
-    }
-
-    public Result<AggregationError, Unit> ValidateByteLength(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
-        => StationName.ValidateByteLength(utf8Name, lineNumber);
-
-    public Result<AggregationError, int> TryFoldToUtf8(ReadOnlySpan<byte> utf8Name, Span<byte> destination, long lineNumber = 0)
-        => StationName.TryFoldToUtf8(utf8Name, destination, lineNumber);
-
-    public ulong ComputeHash(ReadOnlySpan<byte> foldedUtf8, ulong seed)
-        => _hashSelector(foldedUtf8.ToArray(), seed);
-
-    public Result<AggregationError, string> TryToCamelCase(ReadOnlySpan<byte> utf8Name, long lineNumber = 0)
-        => StationName.TryToCamelCase(utf8Name, lineNumber);
-}
-
-internal sealed class TrackingStationAccumulator : IStationAccumulator
-{
-    private readonly IStationAccumulator _inner;
-    private int _disposeCount;
-
-    public TrackingStationAccumulator(IStationAccumulator inner)
-    {
-        _inner = inner;
-    }
-
-    public int DisposeCount => Volatile.Read(ref _disposeCount);
-
-    public int Count => _inner.Count;
-
-    public Result<AggregationError, Unit> TryRecord(ReadOnlySpan<byte> utf8StationName, short temperatureTenths, long lineNumber = 0)
-        => _inner.TryRecord(utf8StationName, temperatureTenths, lineNumber);
-
-    public Result<AggregationError, Unit> TryMergeFrom(IStationAccumulator other)
-        => _inner.TryMergeFrom(other);
-
-    public Result<AggregationError, StationAggregateEntry[]> BuildSortedResults()
-        => _inner.BuildSortedResults();
-
-    public void Dispose()
-    {
-        Interlocked.Increment(ref _disposeCount);
-        _inner.Dispose();
-    }
-}
-
 internal sealed class MutableTestCoreConfiguration : IWsasCoreConfiguration
 {
     public int InitialCapacity { get; set; } = IWsasCoreConfiguration.DefaultInitialCapacity;
@@ -133,77 +80,117 @@ internal sealed class MutableTestCoreConfiguration : IWsasCoreConfiguration
 
     public MidpointRounding RoundingMode { get; set; } = IWsasCoreConfiguration.DefaultRoundingMode;
 
-    public int FlushBatchSize { get; set; } = IWsasCoreConfiguration.DefaultFlushBatchSize;
-
     public long MaxRecords { get; set; } = IWsasCoreConfiguration.DefaultMaxRecords;
+
+    public int MaxActiveSessions { get; set; } = IWsasCoreConfiguration.DefaultMaxActiveSessions;
 }
 
-internal sealed class TrackingStationAccumulatorFactory : IStationAccumulatorFactory
+internal static class PipeTestHelper
 {
-    private readonly IStationAccumulatorFactory _inner;
-    private readonly ConcurrentQueue<TrackingStationAccumulator> _created = new();
+    public static PipeReader CreateChunkedReader(string utf8Text, int chunkSize = 64)
+        => CreateChunkedReader(Encoding.UTF8.GetBytes(utf8Text), chunkSize);
 
-    public TrackingStationAccumulatorFactory(IStationNameNormalizer normalizer, WsasCoreConfigurationSnapshot options)
+    public static PipeReader CreateChunkedReader(byte[] payload, int chunkSize = 64)
+        => PipeReader.Create(new ChunkedMemoryStream(payload, chunkSize), new StreamPipeReaderOptions(bufferSize: Math.Max(chunkSize, 16)));
+
+    public static PipeReader CreateMultiSegmentReader(params byte[][] segments)
+        => PipeReader.Create(new SegmentedMemoryStream(segments), new StreamPipeReaderOptions(bufferSize: 16));
+
+    public static IWeatherAggregator RequireSession(IWeatherAggregatorFactory factory, string correlationId, bool enableMetrics = false)
     {
-        _inner = new StationAccumulatorFactory(normalizer, options);
+        Result<AggregationError, IWeatherAggregator> result = factory.Create(correlationId, enableMetrics);
+        Assert.IsTrue(result.TryGetValue(out IWeatherAggregator? session), "Expected factory.Create to succeed.");
+        return session!;
     }
 
-    public IReadOnlyCollection<TrackingStationAccumulator> Created => _created.ToArray();
-
-    public IStationAccumulator Create()
+    private sealed class ChunkedMemoryStream(byte[] data, int maxChunkBytes) : Stream
     {
-        var tracked = new TrackingStationAccumulator(_inner.Create());
-        _created.Enqueue(tracked);
-        return tracked;
+        private int _offset;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => data.Length;
+        public override long Position
+        {
+            get => _offset;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_offset >= data.Length)
+            {
+                return 0;
+            }
+
+            int take = Math.Min(Math.Min(count, Math.Max(1, maxChunkBytes)), data.Length - _offset);
+            Buffer.BlockCopy(data, _offset, buffer, offset, take);
+            _offset += take;
+            return take;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class SegmentedMemoryStream(byte[][] segments) : Stream
+    {
+        private int _segmentIndex;
+        private int _offsetInSegment;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => segments.Sum(static s => (long)s.Length);
+        public override long Position
+        {
+            get => 0;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            while (_segmentIndex < segments.Length && _offsetInSegment >= segments[_segmentIndex].Length)
+            {
+                _segmentIndex++;
+                _offsetInSegment = 0;
+            }
+
+            if (_segmentIndex >= segments.Length)
+            {
+                return 0;
+            }
+
+            byte[] current = segments[_segmentIndex];
+            int take = Math.Min(count, current.Length - _offsetInSegment);
+            Buffer.BlockCopy(current, _offsetInSegment, buffer, offset, take);
+            _offsetInSegment += take;
+            return take;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
 
-internal sealed class ThrowingRecordParser : IJsonlRecordParser
+internal sealed class ThrowingPipeReader(Exception exceptionToThrow) : PipeReader
 {
-    public Result<AggregationError, Unit> TryParseLine(
-        ReadOnlySpan<byte> utf8Line,
-        Span<byte> unescapeScratch,
-        long lineNumber,
-        out ReadOnlySpan<byte> utf8StationName,
-        out short temperatureTenths)
+    public override void AdvanceTo(SequencePosition consumed) { }
+    public override void AdvanceTo(SequencePosition consumed, SequencePosition examined) { }
+    public override void CancelPendingRead() { }
+    public override void Complete(Exception? exception = null) { }
+
+    public override ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
+        => ValueTask.FromException<ReadResult>(exceptionToThrow);
+
+    public override bool TryRead(out ReadResult result)
     {
-        throw new InvalidOperationException("Simulated unexpected parser failure.");
+        result = default;
+        return false;
     }
-}
-
-internal sealed class FailingBuildAccumulator : IStationAccumulator
-{
-    private readonly AggregationError _buildError;
-
-    public FailingBuildAccumulator(AggregationError buildError)
-    {
-        _buildError = buildError;
-    }
-
-    public int DisposeCount { get; private set; }
-
-    public int Count => 0;
-
-    public Result<AggregationError, Unit> TryRecord(ReadOnlySpan<byte> utf8StationName, short temperatureTenths, long lineNumber = 0)
-        => Result<AggregationError, Unit>.Ok(Unit.Value);
-
-    public Result<AggregationError, Unit> TryMergeFrom(IStationAccumulator other)
-        => Result<AggregationError, Unit>.Ok(Unit.Value);
-
-    public Result<AggregationError, StationAggregateEntry[]> BuildSortedResults()
-        => Result<AggregationError, StationAggregateEntry[]>.Err(_buildError);
-
-    public void Dispose() => DisposeCount++;
-}
-
-internal sealed class FixedAccumulatorFactory : IStationAccumulatorFactory
-{
-    private readonly Func<IStationAccumulator> _factory;
-
-    public FixedAccumulatorFactory(Func<IStationAccumulator> factory)
-    {
-        _factory = factory;
-    }
-
-    public IStationAccumulator Create() => _factory();
 }

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Text;
@@ -20,8 +19,8 @@ public sealed class WsasCoreFactoryTests
         public int MaxUniqueStationsReads { get; private set; }
         public int MaxLineBytesReads { get; private set; }
         public int RoundingModeReads { get; private set; }
-        public int FlushBatchSizeReads { get; private set; }
         public int MaxRecordsReads { get; private set; }
+        public int MaxActiveSessionsReads { get; private set; }
 
         public int InitialCapacity
         {
@@ -59,21 +58,21 @@ public sealed class WsasCoreFactoryTests
             }
         }
 
-        public int FlushBatchSize
-        {
-            get
-            {
-                FlushBatchSizeReads++;
-                return inner.FlushBatchSize;
-            }
-        }
-
         public long MaxRecords
         {
             get
             {
                 MaxRecordsReads++;
                 return inner.MaxRecords;
+            }
+        }
+
+        public int MaxActiveSessions
+        {
+            get
+            {
+                MaxActiveSessionsReads++;
+                return inner.MaxActiveSessions;
             }
         }
     }
@@ -83,7 +82,7 @@ public sealed class WsasCoreFactoryTests
     {
         IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory();
 
-        using IWeatherAggregator session = factory.Create("req-factory-01");
+        using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-factory-01");
         Assert.AreEqual("req-factory-01", session.CorrelationId);
     }
 
@@ -93,7 +92,7 @@ public sealed class WsasCoreFactoryTests
         var loggerFactory = new RecordingLoggerFactory();
         IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
 
-        using IWeatherAggregator session = factory.Create("req-logged-01");
+        using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-logged-01");
 
         Assert.IsTrue(loggerFactory.Entries.Any(e => e.EventId.Id == 1000 && e.Message.Contains("req-logged-01")));
     }
@@ -118,7 +117,7 @@ public sealed class WsasCoreFactoryTests
         int maxUniqueStations,
         int maxLineBytes,
         MidpointRounding roundingMode,
-        int flushBatchSize)
+        int maxActiveSessions)
     {
         var invalid = new MutableTestCoreConfiguration
         {
@@ -126,7 +125,7 @@ public sealed class WsasCoreFactoryTests
             MaxUniqueStations = maxUniqueStations,
             MaxLineBytes = maxLineBytes,
             RoundingMode = roundingMode,
-            FlushBatchSize = flushBatchSize
+            MaxActiveSessions = maxActiveSessions
         };
 
         Assert.ThrowsExactly<ArgumentException>(() => WsasCoreFactory.CreateAggregatorFactory(invalid));
@@ -144,8 +143,8 @@ public sealed class WsasCoreFactoryTests
         Assert.AreEqual(1, countingCreate.MaxUniqueStationsReads);
         Assert.AreEqual(1, countingCreate.MaxLineBytesReads);
         Assert.AreEqual(1, countingCreate.RoundingModeReads);
-        Assert.AreEqual(1, countingCreate.FlushBatchSizeReads);
         Assert.AreEqual(1, countingCreate.MaxRecordsReads);
+        Assert.AreEqual(1, countingCreate.MaxActiveSessionsReads);
 
         var countingValidate = new CountingConfiguration(inner);
         Assert.IsTrue(WsasCoreFactory.TryValidateConfiguration(countingValidate, out string? error));
@@ -154,8 +153,8 @@ public sealed class WsasCoreFactoryTests
         Assert.AreEqual(1, countingValidate.MaxUniqueStationsReads);
         Assert.AreEqual(1, countingValidate.MaxLineBytesReads);
         Assert.AreEqual(1, countingValidate.RoundingModeReads);
-        Assert.AreEqual(1, countingValidate.FlushBatchSizeReads);
         Assert.AreEqual(1, countingValidate.MaxRecordsReads);
+        Assert.AreEqual(1, countingValidate.MaxActiveSessionsReads);
     }
 
     [TestMethod(DisplayName = "Preserves cloned factory settings when caller mutates the input configuration DTO after creation.")]
@@ -167,7 +166,7 @@ public sealed class WsasCoreFactoryTests
             MaxUniqueStations = 10,
             MaxLineBytes = 256,
             RoundingMode = MidpointRounding.AwayFromZero,
-            FlushBatchSize = 2
+            MaxActiveSessions = 4
         };
 
         IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(dto);
@@ -177,27 +176,24 @@ public sealed class WsasCoreFactoryTests
         dto.MaxUniqueStations = 1;
         dto.MaxLineBytes = 128;
         dto.RoundingMode = MidpointRounding.ToEven;
-        dto.FlushBatchSize = 0;
+        dto.MaxActiveSessions = 0;
 
-        await using IWeatherAggregator session = factory.Create("req-immutable");
+        await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-immutable");
         // First line is 137 bytes (> mutated 128, <= cloned 256) with a valid 100-byte station name.
-        byte[] payload = Encoding.UTF8.GetBytes(
+        string payload =
             $"{{\"stationName\":\"{new string('S', 100)}\",\"temperature\":-99.9}}\n" +
             "{\"stationName\":\"Half\",\"temperature\":0.0}\n" +
-            "{\"stationName\":\"Half\",\"temperature\":0.1}\n");
+            "{\"stationName\":\"Half\",\"temperature\":0.1}\n";
 
-        Assert.IsTrue((await session.PushAsync(new ReadOnlySequence<byte>(payload), isCompleted: true)).TryGetValue(out _));
-        Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out AggregationSummary summary));
-        Assert.AreEqual(2, summary.UniqueStations);
+        PipeReader reader = PipeTestHelper.CreateChunkedReader(payload, 32);
+        Assert.IsTrue((await session.ProcessAsync(reader)).TryGetValue(out AggregationResult result));
+        await reader.CompleteAsync();
 
-        var pipe = new Pipe();
-        Assert.IsTrue((await session.WriteResultsAsync(pipe.Writer)).TryGetValue(out _));
-        await pipe.Writer.CompleteAsync();
-
-        using var reader = new StreamReader(pipe.Reader.AsStream(), Encoding.UTF8);
-        string[] lines = (await reader.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.HasCount(2, lines);
-        Assert.Contains("\"stationName\":\"Half\",\"min\":0.0,\"mean\":0.1,\"max\":0.1", lines[0]);
+        Assert.AreEqual(2, result.UniqueStations);
+        Assert.AreEqual("Half", result.Stations[0].StationName);
+        Assert.AreEqual(0.0m, result.Stations[0].Min);
+        Assert.AreEqual(0.1m, result.Stations[0].Mean);
+        Assert.AreEqual(0.1m, result.Stations[0].Max);
     }
 
     [TestMethod(DisplayName = "Exports only IWsasCoreConfiguration and WsasCoreFactory publicly from WSAS.Core.")]
@@ -225,18 +221,15 @@ public sealed class WsasCoreFactoryTests
     {
         IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new ThrowingLoggerFactory());
 
-        await using IWeatherAggregator session = factory.Create("req-throwing-logger", enableMetrics: true);
-        byte[] payload = "hamburg"u8.Length > 0
-            ? "{\"stationName\":\"hamburg\",\"temperature\":12.0}\n"u8.ToArray()
-            : [];
+        await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-throwing-logger", enableMetrics: true);
+        PipeReader reader = PipeTestHelper.CreateChunkedReader("{\"stationName\":\"hamburg\",\"temperature\":12.0}\n", 16);
 
-        Assert.IsTrue((await session.PushAsync(new ReadOnlySequence<byte>(payload), isCompleted: true)).TryGetValue(out _));
-        Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out AggregationSummary summary));
-        Assert.AreEqual(new AggregationSummary(1, 1), summary);
+        Assert.IsTrue((await session.ProcessAsync(reader)).TryGetValue(out AggregationResult result));
+        await reader.CompleteAsync();
 
-        var pipe = new Pipe();
-        Assert.IsTrue((await session.WriteResultsAsync(pipe.Writer)).TryGetValue(out _));
-        await pipe.Writer.CompleteAsync();
+        Assert.AreEqual(1L, result.LinesProcessed);
+        Assert.AreEqual(1, result.UniqueStations);
+        Assert.AreEqual("Hamburg", result.Stations[0].StationName);
     }
 
     private sealed class ThrowingLoggerFactory : ILoggerFactory

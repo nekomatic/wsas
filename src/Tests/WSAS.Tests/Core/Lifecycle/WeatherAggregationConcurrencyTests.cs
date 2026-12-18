@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
 using WSAS.Common.Abstractions;
@@ -19,8 +18,7 @@ public sealed class WeatherAggregationConcurrencyTests
         IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
         {
             InitialCapacity = 8,
-            MaxUniqueStations = 1_000,
-            FlushBatchSize = 4
+            MaxUniqueStations = 1_000
         });
 
         Task[] tasks = Enumerable.Range(0, 16)
@@ -31,7 +29,6 @@ public sealed class WeatherAggregationConcurrencyTests
                 decimal offsetTemp = workerId - 5.0m;
 
                 var sb = new StringBuilder();
-                // ReSharper disable once ForCanBeConvertedToForeach
                 for (int v = 0; v < group.Variants.Length; v++)
                 {
                     JsonlPayloadBuilder.AppendMeasurement(sb, group.Variants[v], workerId);
@@ -39,25 +36,16 @@ public sealed class WeatherAggregationConcurrencyTests
 
                 JsonlPayloadBuilder.AppendMeasurement(sb, uniqueStation, (double)offsetTemp);
 
-                await using IWeatherAggregator session = factory.Create($"parallel-{workerId}");
-                ReadOnlySequence<byte> chunk = StationFixtures.CreateChunkedSequence(sb.ToString(), (workerId % 5) + 3);
-                Assert.IsTrue((await session.PushAsync(chunk, isCompleted: true)).TryGetValue(out _));
-                Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out AggregationSummary summary));
-                Assert.AreEqual(7L, summary.LinesProcessed);
-                Assert.AreEqual(2, summary.UniqueStations);
+                await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, $"parallel-{workerId}");
+                PipeReader reader = PipeTestHelper.CreateChunkedReader(sb.ToString(), (workerId % 5) + 3);
 
-                var pipe = new Pipe();
-                Assert.IsTrue((await session.WriteResultsAsync(pipe.Writer)).TryGetValue(out _));
-                await pipe.Writer.CompleteAsync();
+                Assert.IsTrue((await session.ProcessAsync(reader)).TryGetValue(out AggregationResult result));
+                await reader.CompleteAsync();
 
-                IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(session.TryReadResults());
-                var actual = new List<StationAggregateResult>();
-                await foreach (StationAggregateResult item in stream)
-                {
-                    actual.Add(item);
-                }
+                Assert.AreEqual(7L, result.LinesProcessed);
+                Assert.AreEqual(2, result.UniqueStations);
 
-                Dictionary<string, StationAggregateResult> map = actual.ToDictionary(r => r.StationName, StringComparer.Ordinal);
+                Dictionary<string, StationAggregateResult> map = result.Stations.ToDictionary(r => r.StationName, StringComparer.Ordinal);
                 Assert.AreEqual(workerId, map[group.ExpectedCamelCase].Mean);
                 Assert.AreEqual(offsetTemp, map[uniqueStation].Mean);
             })
@@ -78,35 +66,40 @@ public sealed class WeatherAggregationConcurrencyTests
         Task[] tasks = Enumerable.Range(0, 16)
             .Select(async i =>
             {
-                await using IWeatherAggregator session = factory.Create($"mixed-{i}");
+                await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, $"mixed-{i}");
                 if (i % 4 == 0)
                 {
-                    ReadOnlySequence<byte> badJson = StationFixtures.CreateChunkedSequence(
+                    PipeReader badJson = PipeTestHelper.CreateChunkedReader(
                         JsonlPayloadBuilder.MeasurementLine("A", 1.0) + "{bad}\n", 5);
-                    Assert.IsTrue((await session.PushAsync(badJson, isCompleted: true)).TryGetError(out AggregationError err));
-                    Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, err.Code);
+                    Assert.IsTrue((await session.ProcessAsync(badJson)).TryGetError(out AggregationError err));
+                    Assert.AreEqual(AggregationErrorCode.MalformedJson, err.Code);
+                    await badJson.CompleteAsync();
                 }
                 else if (i % 4 == 1)
                 {
-                    ReadOnlySequence<byte> capExceeded = StationFixtures.CreateChunkedSequence(
+                    PipeReader capExceeded = PipeTestHelper.CreateChunkedReader(
                         JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0), ("C", 3.0), ("D", 4.0)]), 7);
-                    Assert.IsTrue((await session.PushAsync(capExceeded, isCompleted: true)).TryGetError(out AggregationError err));
+                    Assert.IsTrue((await session.ProcessAsync(capExceeded)).TryGetError(out AggregationError err));
                     Assert.AreEqual(AggregationErrorCode.StationCapacityExceeded, err.Code);
+                    await capExceeded.CompleteAsync();
                 }
                 else if (i % 4 == 2)
                 {
                     using var cts = new CancellationTokenSource();
                     await cts.CancelAsync();
-                    Assert.IsTrue((await session.PushAsync(ReadOnlySequence<byte>.Empty, false, cts.Token)).TryGetError(out AggregationError err));
+                    PipeReader emptyReader = PipeTestHelper.CreateChunkedReader("", 16);
+                    Assert.IsTrue((await session.ProcessAsync(emptyReader, cts.Token)).TryGetError(out AggregationError err));
                     Assert.AreEqual(AggregationErrorCode.Canceled, err.Code);
+                    await emptyReader.CompleteAsync();
                 }
                 else
                 {
-                    ReadOnlySequence<byte> ok = StationFixtures.CreateChunkedSequence(
+                    PipeReader ok = PipeTestHelper.CreateChunkedReader(
                         JsonlPayloadBuilder.MeasurementLine($"Healthy-{i}", 12.5), 4);
-                    Assert.IsTrue((await session.PushAsync(ok, isCompleted: true)).TryGetValue(out _));
-                    Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out AggregationSummary summary));
-                    Assert.AreEqual(new AggregationSummary(1, 1), summary);
+                    Assert.IsTrue((await session.ProcessAsync(ok)).TryGetValue(out AggregationResult result));
+                    await ok.CompleteAsync();
+                    Assert.AreEqual(1L, result.LinesProcessed);
+                    Assert.AreEqual(1, result.UniqueStations);
                 }
             })
             .ToArray();
@@ -114,8 +107,8 @@ public sealed class WeatherAggregationConcurrencyTests
         await Task.WhenAll(tasks);
     }
 
-    [TestMethod(DisplayName = "Prevents stale key or stat leakage when reusing ArrayPool buffers across high-to-low cardinality sessions.")]
-    public async Task ArrayPoolHygiene_HighToLowReuseCycles_ZeroStaleLeakage()
+    [TestMethod(DisplayName = "Prevents stale key or stat leakage across repeated high-to-low cardinality sessions on a shared factory.")]
+    public async Task RepeatedHighToLowCardinalityCycles_ZeroStaleLeakage()
     {
         IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
         {
@@ -133,14 +126,15 @@ public sealed class WeatherAggregationConcurrencyTests
 
         for (int cycle = 0; cycle < 50; cycle++)
         {
-            await using (IWeatherAggregator bigSession = factory.Create($"big-{cycle}"))
+            await using (IWeatherAggregator bigSession = PipeTestHelper.RequireSession(factory, $"big-{cycle}"))
             {
-                Assert.IsTrue((await bigSession.PushAsync(new ReadOnlySequence<byte>(bigBytes), isCompleted: true)).TryGetValue(out _));
-                Assert.IsTrue((await bigSession.CompleteAsync()).TryGetValue(out AggregationSummary bigSummary));
-                Assert.AreEqual(550, bigSummary.UniqueStations);
+                PipeReader bigReader = PipeTestHelper.CreateChunkedReader(bigBytes, 1024);
+                Assert.IsTrue((await bigSession.ProcessAsync(bigReader)).TryGetValue(out AggregationResult bigResult));
+                await bigReader.CompleteAsync();
+                Assert.AreEqual(550, bigResult.UniqueStations);
             }
 
-            await using (IWeatherAggregator smallSession = factory.Create($"small-{cycle}"))
+            await using (IWeatherAggregator smallSession = PipeTestHelper.RequireSession(factory, $"small-{cycle}"))
             {
                 string smallPayload = JsonlPayloadBuilder.Measurements(
                 [
@@ -148,17 +142,12 @@ public sealed class WeatherAggregationConcurrencyTests
                     ("Tiny Beta", 2.0),
                     ("Tiny Gamma", 3.0),
                 ]);
-                Assert.IsTrue((await smallSession.PushAsync(StationFixtures.CreateChunkedSequence(smallPayload, 64), isCompleted: true)).TryGetValue(out _));
-                Assert.IsTrue((await smallSession.CompleteAsync()).TryGetValue(out AggregationSummary smallSummary));
-                Assert.AreEqual(new AggregationSummary(3, 3), smallSummary);
+                PipeReader smallReader = PipeTestHelper.CreateChunkedReader(smallPayload, 64);
+                Assert.IsTrue((await smallSession.ProcessAsync(smallReader)).TryGetValue(out AggregationResult smallResult));
+                await smallReader.CompleteAsync();
 
-                IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(smallSession.TryReadResults());
-                var items = new List<StationAggregateResult>();
-                await foreach (StationAggregateResult item in stream)
-                {
-                    items.Add(item);
-                }
-
+                Assert.AreEqual(3L, smallResult.LinesProcessed);
+                Assert.AreEqual(3, smallResult.UniqueStations);
                 CollectionAssert.AreEqual(
                     new[]
                     {
@@ -166,7 +155,7 @@ public sealed class WeatherAggregationConcurrencyTests
                         new StationAggregateResult("Tiny Beta", 2.0m, 2.0m, 2.0m),
                         new StationAggregateResult("Tiny Gamma", 3.0m, 3.0m, 3.0m)
                     },
-                    items);
+                    smallResult.Stations.ToArray());
             }
         }
     }
@@ -177,33 +166,31 @@ public sealed class WeatherAggregationConcurrencyTests
         var loggerFactory = new RecordingLoggerFactory();
         IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
 
-        string[] observedAutoIds = new string[16];
+        string[] observedIds = new string[16];
         Task[] tasks = Enumerable.Range(0, 16)
             .Select(async i =>
             {
-                bool useAuto = i % 2 == 0;
-                string? explicitId = useAuto ? null : $"explicit-worker-{i:D2}";
-                await using IWeatherAggregator session = explicitId is null ? factory.Create() : factory.Create(explicitId);
-                string cid = session.CorrelationId;
-                observedAutoIds[i] = cid;
+                string explicitId = $"explicit-worker-{i:D2}";
+                await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, explicitId);
+                observedIds[i] = session.CorrelationId;
 
-                Assert.IsTrue((await session.PushAsync(StationFixtures.CreateChunkedSequence(JsonlPayloadBuilder.MeasurementLine("A", 1.0), 64), isCompleted: true)).TryGetValue(out _));
-                Assert.IsTrue((await session.CompleteAsync()).TryGetValue(out _));
-                Assert.IsTrue((await session.WriteResultsAsync(new Pipe().Writer)).TryGetValue(out _));
+                PipeReader reader = PipeTestHelper.CreateChunkedReader(JsonlPayloadBuilder.MeasurementLine("A", 1.0), 64);
+                Assert.IsTrue((await session.ProcessAsync(reader)).TryGetValue(out _));
+                await reader.CompleteAsync();
             })
             .ToArray();
 
         await Task.WhenAll(tasks);
 
-        Assert.AreEqual(16, observedAutoIds.Distinct(StringComparer.Ordinal).Count());
-        foreach (string cid in observedAutoIds)
+        Assert.AreEqual(16, observedIds.Distinct(StringComparer.Ordinal).Count());
+        foreach (string cid in observedIds)
         {
             int[] events = loggerFactory.Entries
                 .Where(e => e.Message.Contains(cid))
                 .Select(e => e.EventId.Id)
                 .OrderBy(id => id)
                 .ToArray();
-            CollectionAssert.AreEqual(new[] { 1000, 1001, 1003, 1004 }, events);
+            CollectionAssert.AreEqual(new[] { 1000, 1001, 1004 }, events);
         }
     }
 
@@ -234,30 +221,20 @@ public sealed class WeatherAggregationConcurrencyTests
 
         Task<decimal> tAway = Task.Run(async () =>
         {
-            await using IWeatherAggregator s = fAway.Create("away");
-            Assert.IsTrue((await s.PushAsync(StationFixtures.CreateChunkedSequence(midpointPayload, 20), isCompleted: true)).TryGetValue(out _));
-            Assert.IsTrue((await s.CompleteAsync()).TryGetValue(out _));
-            IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(s.TryReadResults());
-            await foreach (StationAggregateResult item in stream)
-            {
-                return item.Mean;
-            }
-
-            return -1m;
+            await using IWeatherAggregator s = PipeTestHelper.RequireSession(fAway, "away");
+            PipeReader reader = PipeTestHelper.CreateChunkedReader(midpointPayload, 20);
+            Assert.IsTrue((await s.ProcessAsync(reader)).TryGetValue(out AggregationResult result));
+            await reader.CompleteAsync();
+            return result.Stations[0].Mean;
         });
 
         Task<decimal> tEven = Task.Run(async () =>
         {
-            await using IWeatherAggregator s = fEven.Create("even");
-            Assert.IsTrue((await s.PushAsync(StationFixtures.CreateChunkedSequence(midpointPayload, 20), isCompleted: true)).TryGetValue(out _));
-            Assert.IsTrue((await s.CompleteAsync()).TryGetValue(out _));
-            IAsyncEnumerable<StationAggregateResult> stream = ResultAssertions.RequireOk(s.TryReadResults());
-            await foreach (StationAggregateResult item in stream)
-            {
-                return item.Mean;
-            }
-
-            return -1m;
+            await using IWeatherAggregator s = PipeTestHelper.RequireSession(fEven, "even");
+            PipeReader reader = PipeTestHelper.CreateChunkedReader(midpointPayload, 20);
+            Assert.IsTrue((await s.ProcessAsync(reader)).TryGetValue(out AggregationResult result));
+            await reader.CompleteAsync();
+            return result.Stations[0].Mean;
         });
 
         Assert.AreEqual(0.1m, await tAway);

@@ -14,7 +14,7 @@ public sealed class WsasCoreConfigurationValidatorTests
         Assert.IsNull(error);
     }
 
-    [TestMethod(DisplayName = "Accepts inclusive boundary values for capacity, line length, batch size, and ToEven rounding.")]
+    [TestMethod(DisplayName = "Accepts inclusive boundary values for capacity, line length, active sessions, and ToEven rounding.")]
     public void TryValidate_AcceptsInclusiveBoundaryValues()
     {
         var snapshot = new WsasCoreConfigurationSnapshot(
@@ -22,8 +22,8 @@ public sealed class WsasCoreConfigurationValidatorTests
             maxUniqueStations: 1,
             maxLineBytes: 128,
             roundingMode: MidpointRounding.ToEven,
-            flushBatchSize: 1,
-            maxRecords: 1);
+            maxRecords: 1,
+            maxActiveSessions: 1);
 
         Assert.IsTrue(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
         Assert.IsNull(error);
@@ -80,17 +80,6 @@ public sealed class WsasCoreConfigurationValidatorTests
         Assert.Contains("RoundingMode", error);
     }
 
-    [TestMethod(DisplayName = "Rejects FlushBatchSize values below 1 during validation.")]
-    [DataRow(0)]
-    public void TryValidate_RejectsNonPositiveFlushBatchSize(int flushBatchSize)
-    {
-        var snapshot = new WsasCoreConfigurationSnapshot(flushBatchSize: flushBatchSize);
-
-        Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
-        Assert.IsNotNull(error);
-        Assert.Contains("FlushBatchSize", error);
-    }
-
     [TestMethod(DisplayName = "Rejects MaxRecords values below 1 or above DefaultMaxRecords during validation.")]
     [DataRow(0L)]
     [DataRow(-5L)]
@@ -102,6 +91,19 @@ public sealed class WsasCoreConfigurationValidatorTests
         Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
         Assert.IsNotNull(error);
         Assert.Contains("MaxRecords", error);
+    }
+
+    [TestMethod(DisplayName = "Rejects MaxActiveSessions values below 1 or above MaxAllowedActiveSessions during validation.")]
+    [DataRow(0)]
+    [DataRow(-1)]
+    [DataRow(WsasCoreConfigurationValidator.MaxAllowedActiveSessions + 1)]
+    public void TryValidate_RejectsOutOfRangeMaxActiveSessions(int maxActiveSessions)
+    {
+        var snapshot = new WsasCoreConfigurationSnapshot(maxActiveSessions: maxActiveSessions);
+
+        Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
+        Assert.IsNotNull(error);
+        Assert.Contains("MaxActiveSessions", error);
     }
 
     [TestMethod(DisplayName = "Validates consumer IWsasCoreConfiguration DTOs consistently through WsasCoreFactory.TryValidateConfiguration.")]
@@ -117,7 +119,7 @@ public sealed class WsasCoreConfigurationValidatorTests
         Assert.Contains("MaxLineBytes", invalidError);
     }
 
-    [TestMethod(DisplayName = "Accepts inclusive upper boundary values for MaxUniqueStations, MaxLineBytes, and FlushBatchSize.")]
+    [TestMethod(DisplayName = "Accepts inclusive upper boundary values for MaxUniqueStations, MaxLineBytes, and MaxActiveSessions.")]
     public void TryValidate_AcceptsInclusiveUpperBoundaries()
     {
         var snapshot = new WsasCoreConfigurationSnapshot(
@@ -125,14 +127,14 @@ public sealed class WsasCoreConfigurationValidatorTests
             maxUniqueStations: WsasCoreConfigurationValidator.MaxAllowedUniqueStations,
             maxLineBytes: WsasCoreConfigurationValidator.MaxAllowedLineBytes,
             roundingMode: MidpointRounding.AwayFromZero,
-            flushBatchSize: WsasCoreConfigurationValidator.MaxAllowedFlushBatchSize,
-            maxRecords: IWsasCoreConfiguration.DefaultMaxRecords);
+            maxRecords: IWsasCoreConfiguration.DefaultMaxRecords,
+            maxActiveSessions: WsasCoreConfigurationValidator.MaxAllowedActiveSessions);
 
         Assert.IsTrue(WsasCoreConfigurationValidator.TryValidate(snapshot, out string? error));
         Assert.IsNull(error);
     }
 
-    [TestMethod(DisplayName = "Rejects configuration values exceeding MaxUniqueStations, MaxLineBytes, or FlushBatchSize upper bounds.")]
+    [TestMethod(DisplayName = "Rejects configuration values exceeding MaxUniqueStations or MaxLineBytes upper bounds.")]
     public void TryValidate_RejectsValuesAboveUpperBounds()
     {
         var tooManyStations = new WsasCoreConfigurationSnapshot(
@@ -144,10 +146,5 @@ public sealed class WsasCoreConfigurationValidatorTests
             maxLineBytes: WsasCoreConfigurationValidator.MaxAllowedLineBytes + 1);
         Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(lineTooLarge, out string? lineErr));
         Assert.Contains("MaxLineBytes", lineErr!);
-
-        var batchTooLarge = new WsasCoreConfigurationSnapshot(
-            flushBatchSize: WsasCoreConfigurationValidator.MaxAllowedFlushBatchSize + 1);
-        Assert.IsFalse(WsasCoreConfigurationValidator.TryValidate(batchTooLarge, out string? batchErr));
-        Assert.Contains("FlushBatchSize", batchErr!);
     }
 }

@@ -9,6 +9,8 @@ namespace WSAS.Service.Options;
 internal sealed class WsasCoreOptions : IWsasCoreConfiguration
 {
     public const string SectionName = "Wsas:Core";
+    public const int DefaultFlushBatchSize = 256;
+    public const int MaxAllowedFlushBatchSize = 1_000_000;
 
     [ConfigurationKeyName("InitialCapacity")]
     public int InitialCapacity { get; set; } = IWsasCoreConfiguration.DefaultInitialCapacity;
@@ -23,8 +25,11 @@ internal sealed class WsasCoreOptions : IWsasCoreConfiguration
     public MidpointRounding RoundingMode { get; set; } = IWsasCoreConfiguration.DefaultRoundingMode;
 
     [ConfigurationKeyName("FlushBatchSize")]
-    public int FlushBatchSize { get; set; } = IWsasCoreConfiguration.DefaultFlushBatchSize;
+    public int FlushBatchSize { get; set; } = DefaultFlushBatchSize;
 
     [ConfigurationKeyName("MaxRecords")]
     public long MaxRecords { get; set; } = IWsasCoreConfiguration.DefaultMaxRecords;
+
+    [ConfigurationKeyName("MaxActiveSessions")]
+    public int MaxActiveSessions { get; set; } = IWsasCoreConfiguration.DefaultMaxActiveSessions;
 }

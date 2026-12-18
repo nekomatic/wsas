@@ -84,6 +84,8 @@ public abstract class Program
             WsasCoreFactory.CreateAggregatorFactory(
                 sp.GetRequiredService<IOptions<WsasCoreOptions>>().Value,
                 sp.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton<JsonlResultWriter>(static sp =>
+            new JsonlResultWriter(sp.GetRequiredService<IOptions<WsasCoreOptions>>().Value.FlushBatchSize));
 
         // Enable standardized RFC 9457 JSON error responses (ProblemDetails) and OpenAPI schema generation.
         builder.Services.AddProblemDetails();

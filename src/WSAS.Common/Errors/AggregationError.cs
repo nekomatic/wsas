@@ -1,6 +1,3 @@
-using System.Runtime.InteropServices.JavaScript;
-using WSAS.Common.Primitives;
-
 namespace WSAS.Common.Errors;
 
 /// <summary>
@@ -13,7 +10,3 @@ public readonly record struct AggregationError(
 {
     public bool HasLineNumber => LineNumber > 0;
 }
-
-public readonly record struct ErrorResult(ErrorCode ErrorCode, string Message) { }
-
-

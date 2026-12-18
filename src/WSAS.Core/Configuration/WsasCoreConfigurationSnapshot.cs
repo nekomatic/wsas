@@ -14,15 +14,15 @@ internal sealed class WsasCoreConfigurationSnapshot
         int maxUniqueStations = IWsasCoreConfiguration.DefaultMaxUniqueStations,
         int maxLineBytes = IWsasCoreConfiguration.DefaultMaxLineBytes,
         MidpointRounding roundingMode = IWsasCoreConfiguration.DefaultRoundingMode,
-        int flushBatchSize = IWsasCoreConfiguration.DefaultFlushBatchSize,
-        long maxRecords = IWsasCoreConfiguration.DefaultMaxRecords)
+        long maxRecords = IWsasCoreConfiguration.DefaultMaxRecords,
+        int maxActiveSessions = IWsasCoreConfiguration.DefaultMaxActiveSessions)
     {
         InitialCapacity = initialCapacity;
         MaxUniqueStations = maxUniqueStations;
         MaxLineBytes = maxLineBytes;
         RoundingMode = roundingMode;
-        FlushBatchSize = flushBatchSize;
         MaxRecords = maxRecords;
+        MaxActiveSessions = maxActiveSessions;
     }
 
     internal int InitialCapacity { get; }
@@ -33,9 +33,9 @@ internal sealed class WsasCoreConfigurationSnapshot
 
     internal MidpointRounding RoundingMode { get; }
 
-    internal int FlushBatchSize { get; }
-
     internal long MaxRecords { get; }
+
+    internal int MaxActiveSessions { get; }
 
     internal static WsasCoreConfigurationSnapshot CloneFrom(IWsasCoreConfiguration configuration)
     {
@@ -46,7 +46,7 @@ internal sealed class WsasCoreConfigurationSnapshot
             configuration.MaxUniqueStations,
             configuration.MaxLineBytes,
             configuration.RoundingMode,
-            configuration.FlushBatchSize,
-            configuration.MaxRecords);
+            configuration.MaxRecords,
+            configuration.MaxActiveSessions);
     }
 }

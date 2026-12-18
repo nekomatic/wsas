@@ -11,8 +11,8 @@ public sealed class AggregationErrorTests
         var sessionError = new AggregationError(AggregationErrorCode.InvalidState, "Session fault");
         // ReSharper disable once RedundantArgumentDefaultValue
         var explicitZeroError = new AggregationError(AggregationErrorCode.Canceled, "Canceled", 0);
-        var negativeLineError = new AggregationError(AggregationErrorCode.ParserMalformedJson, "Negative", -1);
-        var lineError = new AggregationError(AggregationErrorCode.ParserInvalidTemperature, "Bad temp", 15);
+        var negativeLineError = new AggregationError(AggregationErrorCode.MalformedJson, "Negative", -1);
+        var lineError = new AggregationError(AggregationErrorCode.InvalidTemperature, "Bad temp", 15);
 
         Assert.IsFalse(sessionError.HasLineNumber);
         Assert.AreEqual(0L, sessionError.LineNumber);
@@ -25,9 +25,9 @@ public sealed class AggregationErrorTests
     [TestMethod(DisplayName = "Compares code, message, and line number for value equality.")]
     public void ValueEquality_ComparesAllFields()
     {
-        var a = new AggregationError(AggregationErrorCode.ParserMalformedJson, "Bad", 3);
-        var b = new AggregationError(AggregationErrorCode.ParserMalformedJson, "Bad", 3);
-        var c = new AggregationError(AggregationErrorCode.ParserMalformedJson, "Bad", 4);
+        var a = new AggregationError(AggregationErrorCode.MalformedJson, "Bad", 3);
+        var b = new AggregationError(AggregationErrorCode.MalformedJson, "Bad", 3);
+        var c = new AggregationError(AggregationErrorCode.MalformedJson, "Bad", 4);
 
         Assert.AreEqual(a, b);
         Assert.AreNotEqual(a, c);

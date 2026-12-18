@@ -33,12 +33,6 @@ internal static partial class WsasCoreLogMessages
         string errorMessage);
 
     [LoggerMessage(
-        EventId = 1003,
-        Level = LogLevel.Debug,
-        Message = "Wrote {UniqueStations} station aggregates for session {CorrelationId}")]
-    internal static partial void ResultsWritten(ILogger logger, string correlationId, int uniqueStations);
-
-    [LoggerMessage(
         EventId = 1004,
         Level = LogLevel.Debug,
         Message = "Disposed weather aggregator session {CorrelationId}")]
@@ -67,15 +61,4 @@ internal static partial class WsasCoreLogMessages
         double payloadWallMs,
         double parseAndAccumulateMs,
         double avgRecordNs);
-
-    [LoggerMessage(
-        EventId = 1008,
-        Level = LogLevel.Information,
-        Message = "Session {CorrelationId} response metrics: uniqueStations={UniqueStations}, responseGenerationMs={ResponseGenerationMs:F3}, totalSessionMs={TotalSessionMs:F3}")]
-    internal static partial void SessionResponseMetrics(
-        ILogger logger,
-        string correlationId,
-        int uniqueStations,
-        double responseGenerationMs,
-        double totalSessionMs);
 }

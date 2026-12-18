@@ -1,9 +1,11 @@
-using System.Buffers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using WSAS.Common.Abstractions;
+using WSAS.Common.Errors;
+using WSAS.Common.Primitives;
 using WSAS.Core.Configuration;
-using WSAS.Core.Services.Abstractions;
+using WSAS.Core.Errors;
+using WSAS.Core.Services.Experiments.Pipeline;
 
 namespace WSAS.Core.Services;
 
@@ -11,113 +13,164 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
 {
     internal const int MaxCorrelationIdLength = 128;
 
-    private readonly IJsonlRecordParser _parser;
-    private readonly IStationAccumulatorFactory _accumulatorFactory;
-    private readonly IJsonlResultWriter _writer;
+    private readonly JsonlPipeline _pipeline;
     private readonly WsasCoreConfigurationSnapshot _options;
     private readonly ILogger _sessionLogger;
-    private readonly ArrayPool<byte> _lineBufferPool;
-    private long _sessionSequence;
+    private readonly Action<string> _releaseCorrelationId;
+    private readonly Lock _sessionsLock = new();
+    private readonly HashSet<string> _activeCorrelationIds = new(StringComparer.Ordinal);
 
     internal WeatherAggregatorFactory(
-        IJsonlRecordParser parser,
-        IStationAccumulatorFactory accumulatorFactory,
-        IJsonlResultWriter writer,
+        JsonlPipeline pipeline,
         WsasCoreConfigurationSnapshot options,
-        ILoggerFactory loggerFactory,
-        ArrayPool<byte>? lineBufferPool = null)
+        ILoggerFactory loggerFactory)
     {
-        _parser = parser;
-        _accumulatorFactory = accumulatorFactory;
-        _writer = writer;
+        _pipeline = pipeline;
         _options = options;
-        _lineBufferPool = lineBufferPool ?? WsasCoreBufferPools.Default.LineBuffers;
+        _sessionLogger = CreateSessionLogger(loggerFactory);
+        _releaseCorrelationId = ReleaseCorrelationId;
+    }
 
-        try
+    internal int ActiveSessionCount
+    {
+        get
         {
-            // ReSharper disable once ContextualLoggerProblem
-            _sessionLogger = loggerFactory.CreateLogger<WeatherAggregatorSession>();
-        }
-        catch
-        {
-            _sessionLogger = NullLogger.Instance;
+            lock (_sessionsLock)
+            {
+                return _activeCorrelationIds.Count;
+            }
         }
     }
 
-    public IWeatherAggregator Create()
-        => CreateCore(NextCorrelationId(), enableMetrics: false);
-
-    public IWeatherAggregator Create(string correlationId)
-        => CreateCore(ResolveCorrelationId(correlationId), enableMetrics: false);
-
-    public IWeatherAggregator Create(string correlationId, bool enableMetrics)
-        => CreateCore(ResolveCorrelationId(correlationId), enableMetrics);
-
-    private IWeatherAggregator CreateCore(string effectiveCorrelationId, bool enableMetrics)
+    public Result<AggregationError, IWeatherAggregator> Create(string correlationId, bool enableMetrics = false)
     {
-        IStationAccumulator accumulator = _accumulatorFactory.Create();
+        if (!TryNormalizeCorrelationId(correlationId, out string normalizedId))
+        {
+            return Err(
+                CoreSessionErrorCode.InvalidCorrelationId,
+                "Correlation ID must be a non-empty string containing at least one printable non-whitespace character.");
+        }
+
+        if (!TryReserveCorrelationId(normalizedId, out CoreSessionError reservationError))
+        {
+            return Result<AggregationError, IWeatherAggregator>.Err(CoreErrorMapper.ToPublicError(reservationError));
+        }
+
         try
         {
-            return new WeatherAggregatorSession(
-                effectiveCorrelationId,
-                _parser,
-                accumulator,
-                _writer,
-                _options,
+            IWeatherAggregator session = new WeatherAggregatorSession(
+                normalizedId,
+                _pipeline,
                 _sessionLogger,
-                enableMetrics,
-                _lineBufferPool);
+                _releaseCorrelationId,
+                enableMetrics);
+            return Result<AggregationError, IWeatherAggregator>.Ok(session);
         }
         catch
         {
-            accumulator.Dispose();
+            ReleaseCorrelationId(normalizedId);
             throw;
         }
     }
 
-    private string ResolveCorrelationId(string? correlationId)
+    private bool TryReserveCorrelationId(string normalizedId, out CoreSessionError error)
+    {
+        lock (_sessionsLock)
+        {
+            if (_activeCorrelationIds.Contains(normalizedId))
+            {
+                error = new CoreSessionError(
+                    CoreSessionErrorCode.DuplicateCorrelationId,
+                    $"Correlation ID '{normalizedId}' is already in use by an active aggregation session.");
+                return false;
+            }
+
+            if (_activeCorrelationIds.Count >= _options.MaxActiveSessions)
+            {
+                error = new CoreSessionError(
+                    CoreSessionErrorCode.ActiveSessionLimitExceeded,
+                    $"Active session count ({_activeCorrelationIds.Count}) reached configured limit ({_options.MaxActiveSessions}).");
+                return false;
+            }
+
+            _activeCorrelationIds.Add(normalizedId);
+            error = default;
+            return true;
+        }
+    }
+
+    private void ReleaseCorrelationId(string correlationId)
+    {
+        lock (_sessionsLock)
+        {
+            _activeCorrelationIds.Remove(correlationId);
+        }
+    }
+
+    private static ILogger CreateSessionLogger(ILoggerFactory loggerFactory)
+    {
+        try
+        {
+            // ReSharper disable once ContextualLoggerProblem
+            return loggerFactory.CreateLogger<WeatherAggregatorSession>();
+        }
+        catch
+        {
+            return NullLogger.Instance;
+        }
+    }
+
+    private static Result<AggregationError, IWeatherAggregator> Err(CoreSessionErrorCode code, string message)
+        => Result<AggregationError, IWeatherAggregator>.Err(
+            CoreErrorMapper.ToPublicError(new CoreSessionError(code, message)));
+
+    private static bool IsControlChar(char c) => c < 0x20 || c == 0x7F;
+
+    private static bool TryNormalizeCorrelationId(string? correlationId, out string normalized)
     {
         if (string.IsNullOrWhiteSpace(correlationId))
         {
-            return NextCorrelationId();
+            normalized = string.Empty;
+            return false;
         }
 
         int cappedLength = Math.Min(correlationId.Length, MaxCorrelationIdLength);
         bool needsSanitization = correlationId.Length > MaxCorrelationIdLength;
-        if (!needsSanitization)
-        {
-            for (int i = 0; i < cappedLength; i++)
-            {
-                char c = correlationId[i];
-                if (c < 0x20 || c == 0x7F)
-                {
-                    needsSanitization = true;
-                    break;
-                }
-            }
-        }
+        bool hasPrintableNonWhitespace = false;
 
-        if (!needsSanitization)
-        {
-            return correlationId;
-        }
-
-        Span<char> buffer = stackalloc char[cappedLength];
-        bool hasNonWhitespace = false;
         for (int i = 0; i < cappedLength; i++)
         {
             char c = correlationId[i];
-            char sanitized = c < 0x20 || c == 0x7F ? '_' : c;
-            buffer[i] = sanitized;
-            if (!char.IsWhiteSpace(sanitized))
+            if (IsControlChar(c))
             {
-                hasNonWhitespace = true;
+                needsSanitization = true;
+            }
+            else if (!char.IsWhiteSpace(c))
+            {
+                hasPrintableNonWhitespace = true;
             }
         }
 
-        return hasNonWhitespace ? new string(buffer) : NextCorrelationId();
-    }
+        if (!hasPrintableNonWhitespace)
+        {
+            normalized = string.Empty;
+            return false;
+        }
 
-    private string NextCorrelationId()
-        => $"wsas-{Interlocked.Increment(ref _sessionSequence)}";
+        if (!needsSanitization)
+        {
+            normalized = correlationId;
+            return true;
+        }
+
+        Span<char> buffer = stackalloc char[cappedLength];
+        for (int i = 0; i < cappedLength; i++)
+        {
+            char c = correlationId[i];
+            buffer[i] = IsControlChar(c) ? '_' : c;
+        }
+
+        normalized = new string(buffer);
+        return true;
+    }
 }

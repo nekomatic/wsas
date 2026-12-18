@@ -1,3 +1,6 @@
+using WSAS.Common.Errors;
+using WSAS.Common.Primitives;
+
 namespace WSAS.Common.Abstractions;
 
 /// <summary>
@@ -6,10 +9,5 @@ namespace WSAS.Common.Abstractions;
 /// </summary>
 public interface IWeatherAggregatorFactory
 {
-    IWeatherAggregator Create();
-
-    IWeatherAggregator Create(string correlationId);
-
-    IWeatherAggregator Create(string correlationId, bool enableMetrics)
-        => Create(correlationId);
+    Result<AggregationError, IWeatherAggregator> Create(string correlationId, bool enableMetrics = false);
 }

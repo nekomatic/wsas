@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WSAS.Common.Abstractions;
+using WSAS.Common.Errors;
+using WSAS.Common.Primitives;
 using WSAS.Service.IntegrationTests.Infrastructure;
 
 namespace WSAS.Service.IntegrationTests.Http;
@@ -25,19 +27,7 @@ public sealed class AuthenticationPipelineTests
 
     private sealed class CountingAggregatorFactory(IWeatherAggregatorFactory inner, CallCounter counter) : IWeatherAggregatorFactory
     {
-        public IWeatherAggregator Create()
-        {
-            counter.Increment();
-            return inner.Create();
-        }
-
-        public IWeatherAggregator Create(string correlationId)
-        {
-            counter.Increment();
-            return inner.Create(correlationId);
-        }
-
-        public IWeatherAggregator Create(string correlationId, bool enableMetrics)
+        public Result<AggregationError, IWeatherAggregator> Create(string correlationId, bool enableMetrics = false)
         {
             counter.Increment();
             return inner.Create(correlationId, enableMetrics);

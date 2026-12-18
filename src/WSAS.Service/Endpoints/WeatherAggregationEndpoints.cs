@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text.Json;
@@ -55,6 +54,7 @@ internal static class WeatherAggregationEndpoints
     {
         long requestStartTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
         IWeatherAggregatorFactory aggregatorFactory = httpContext.RequestServices.GetRequiredService<IWeatherAggregatorFactory>();
+        JsonlResultWriter resultWriter = httpContext.RequestServices.GetRequiredService<JsonlResultWriter>();
         ILoggerFactory loggerFactory = httpContext.RequestServices.GetRequiredService<ILoggerFactory>();
         ILogger logger = loggerFactory.CreateLogger(typeof(WeatherAggregationEndpoints).FullName!);
         CancellationToken cancellationToken = httpContext.RequestAborted;
@@ -62,111 +62,87 @@ internal static class WeatherAggregationEndpoints
 
         WsasServiceLogMessages.RequestPayloadStarted(logger, correlationId);
 
-        await using IWeatherAggregator aggregator = includeResponseMetrics
-            ? aggregatorFactory.Create(correlationId, enableMetrics: true)
-            : aggregatorFactory.Create(correlationId);
+        Result<AggregationError, IWeatherAggregator> createResult =
+            aggregatorFactory.Create(correlationId, enableMetrics: includeResponseMetrics);
 
-        try
+        if (!createResult.TryGetValue(out IWeatherAggregator? aggregator))
         {
-            if (!await IngestStreamAsync(httpContext, aggregator, logger, correlationId, cancellationToken).ConfigureAwait(false))
-                return;
-
-            long payloadDeliveredTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
-            WsasServiceLogMessages.RequestPayloadDelivered(logger, correlationId);
-
-            await CompleteAndWriteResultsAsync(
-                httpContext,
-                aggregator,
-                logger,
-                correlationId,
-                includeResponseMetrics,
-                requestStartTicks,
-                payloadDeliveredTicks,
-                cancellationToken).ConfigureAwait(false);
+            createResult.TryGetError(out AggregationError createError);
+            await FailWithAggregationErrorAsync(httpContext, logger, correlationId, createError, cancellationToken).ConfigureAwait(false);
+            return;
         }
-        catch (OperationCanceledException)
+
+        await using (aggregator)
         {
-            WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, "Request aborted or canceled.");
-            await WriteErrorAsync(
-                httpContext,
-                new AggregationError(AggregationErrorCode.Canceled, "Request was canceled or client disconnected."),
-                correlationId,
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (BadHttpRequestException ex)
-        {
-            WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, ex.Message);
-            // ReSharper disable once UseObjectOrCollectionInitializer
-            ProblemDetails problem = new()
+            try
             {
-                Status = ex.StatusCode,
-                Title = "Bad HTTP Request",
-                Detail = ex.Message,
-                Instance = httpContext.Request.Path.Value,
-            };
-            problem.Extensions["correlationId"] = correlationId;
+                Result<AggregationError, AggregationResult> processResult = await aggregator
+                    .ProcessAsync(httpContext.Request.BodyReader, cancellationToken)
+                    .ConfigureAwait(false);
 
-            await WriteProblemDetailsAsync(httpContext, ex.StatusCode, problem, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (IOException ex)
-        {
-            WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, ex.Message);
-            await WriteErrorAsync(
-                httpContext,
-                new AggregationError(AggregationErrorCode.Canceled, "Client connection terminated prematurely."),
-                correlationId,
-                CancellationToken.None).ConfigureAwait(false);
-        }
-    }
+                if (!processResult.TryGetValue(out AggregationResult aggregationResult))
+                {
+                    processResult.TryGetError(out AggregationError processError);
+                    await FailWithAggregationErrorAsync(httpContext, logger, correlationId, processError, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
 
-    private static async Task<bool> IngestStreamAsync(
-        HttpContext httpContext,
-        IWeatherAggregator aggregator,
-        ILogger logger,
-        string correlationId,
-        CancellationToken cancellationToken)
-    {
-        PipeReader reader = httpContext.Request.BodyReader;
+                long payloadDeliveredTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
+                WsasServiceLogMessages.RequestPayloadDelivered(logger, correlationId);
 
-        while (true)
-        {
-            ReadResult readResult = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-            ReadOnlySequence<byte> buffer = readResult.Buffer;
-
-            if (readResult.IsCanceled)
+                await WriteResultsAsync(
+                    httpContext,
+                    aggregator,
+                    resultWriter,
+                    aggregationResult,
+                    logger,
+                    correlationId,
+                    includeResponseMetrics,
+                    requestStartTicks,
+                    payloadDeliveredTicks,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
             {
-                reader.AdvanceTo(buffer.End);
-                WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, "PipeReader canceled.");
+                WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, "Request aborted or canceled.");
                 await WriteErrorAsync(
                     httpContext,
-                    new AggregationError(AggregationErrorCode.Canceled, "Request stream was canceled."),
+                    new AggregationError(AggregationErrorCode.Canceled, "Request was canceled or client disconnected."),
                     correlationId,
                     CancellationToken.None).ConfigureAwait(false);
-                return false;
             }
-
-            Result<AggregationError, SequencePosition> pushResult = await aggregator
-                .PushAsync(buffer, isCompleted: readResult.IsCompleted, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (!pushResult.TryGetValue(out SequencePosition consumedPosition))
+            catch (BadHttpRequestException ex)
             {
-                reader.AdvanceTo(buffer.End);
-                pushResult.TryGetError(out AggregationError pushError);
-                await FailWithAggregationErrorAsync(httpContext, logger, correlationId, pushError, cancellationToken).ConfigureAwait(false);
-                return false;
+                WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, ex.Message);
+                // ReSharper disable once UseObjectOrCollectionInitializer
+                ProblemDetails problem = new()
+                {
+                    Status = ex.StatusCode,
+                    Title = "Bad HTTP Request",
+                    Detail = ex.Message,
+                    Instance = httpContext.Request.Path.Value,
+                };
+                problem.Extensions["correlationId"] = correlationId;
+
+                await WriteProblemDetailsAsync(httpContext, ex.StatusCode, problem, CancellationToken.None).ConfigureAwait(false);
             }
-
-            reader.AdvanceTo(consumedPosition, buffer.End);
-
-            if (readResult.IsCompleted)
-                return true;
+            catch (IOException ex)
+            {
+                WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, ex.Message);
+                await WriteErrorAsync(
+                    httpContext,
+                    new AggregationError(AggregationErrorCode.Canceled, "Client connection terminated prematurely."),
+                    correlationId,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
         }
     }
 
-    private static async Task CompleteAndWriteResultsAsync(
+    private static async Task WriteResultsAsync(
         HttpContext httpContext,
         IWeatherAggregator aggregator,
+        JsonlResultWriter resultWriter,
+        AggregationResult aggregationResult,
         ILogger logger,
         string correlationId,
         bool includeResponseMetrics,
@@ -174,22 +150,12 @@ internal static class WeatherAggregationEndpoints
         long payloadDeliveredTicks,
         CancellationToken cancellationToken)
     {
-        Result<AggregationError, AggregationSummary> completeResult = await aggregator
-            .CompleteAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!completeResult.TryGetValue(out AggregationSummary summary))
-        {
-            completeResult.TryGetError(out AggregationError completeError);
-            await FailWithAggregationErrorAsync(httpContext, logger, correlationId, completeError, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
         httpContext.Response.StatusCode = StatusCodes.Status200OK;
         httpContext.Response.ContentType = JsonlContentType;
 
-        Result<AggregationError, Unit> writeResult = await aggregator
-            .WriteResultsAsync(httpContext.Response.BodyWriter, cancellationToken)
+        long responseStartTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
+        Result<AggregationError, Unit> writeResult = await resultWriter
+            .WriteAsync(aggregationResult.Stations, httpContext.Response.BodyWriter, cancellationToken)
             .ConfigureAwait(false);
 
         if (writeResult.TryGetError(out AggregationError writeError))
@@ -205,11 +171,13 @@ internal static class WeatherAggregationEndpoints
         if (includeResponseMetrics)
         {
             long responseWrittenTicks = Stopwatch.GetTimestamp();
+            double responseGenerationMs = Stopwatch.GetElapsedTime(responseStartTicks, responseWrittenTicks).TotalMilliseconds;
             payloadDeliveryMs = Stopwatch.GetElapsedTime(requestStartTicks, payloadDeliveredTicks).TotalMilliseconds;
             responseHandlingMs = Stopwatch.GetElapsedTime(payloadDeliveredTicks, responseWrittenTicks).TotalMilliseconds;
             totalRequestMs = Stopwatch.GetElapsedTime(requestStartTicks, responseWrittenTicks).TotalMilliseconds;
 
             aggregator.TryGetMetrics(out AggregationMetrics coreMetrics);
+            double totalSessionMs = coreMetrics.PayloadWallMs + responseGenerationMs;
 
             var metricsLine = new AggregateMetricsLine(new AggregateResponseMetrics(
                 correlationId,
@@ -219,8 +187,8 @@ internal static class WeatherAggregationEndpoints
                 coreMetrics.PayloadWallMs,
                 coreMetrics.ParseAndAccumulateMs,
                 coreMetrics.AvgRecordNs,
-                coreMetrics.ResponseGenerationMs,
-                coreMetrics.TotalSessionMs,
+                responseGenerationMs,
+                totalSessionMs,
                 responseHandlingMs,
                 totalRequestMs));
 
@@ -232,8 +200,8 @@ internal static class WeatherAggregationEndpoints
         WsasServiceLogMessages.AggregationCompleted(
             logger,
             correlationId,
-            summary.LinesProcessed,
-            summary.UniqueStations);
+            aggregationResult.LinesProcessed,
+            aggregationResult.UniqueStations);
 
         if (includeResponseMetrics)
         {

@@ -4,12 +4,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using WSAS.Common.Abstractions;
 using WSAS.Core.Configuration;
 using WSAS.Core.Services;
+using WSAS.Core.Services.Experiments.Configuration;
+using WSAS.Core.Services.Experiments.Parsing;
+using WSAS.Core.Services.Experiments.Pipeline;
 
 namespace WSAS.Core;
 
 /// <summary>
-/// Isolated public entry point for constructing <c>WSAS.Core</c> aggregation pipelines
-/// exposed solely through <c>WSAS.Common</c> abstractions.
+/// Isolated public entry point and Pure DI composition root for constructing <c>WSAS.Core</c>
+/// aggregation pipelines exposed solely through <c>WSAS.Common</c> abstractions.
 /// </summary>
 public static class WsasCoreFactory
 {
@@ -63,18 +66,27 @@ public static class WsasCoreFactory
         WsasCoreConfigurationSnapshot snapshot,
         ILoggerFactory? loggerFactory)
     {
-        WsasCoreBufferPools bufferPools = WsasCoreBufferPools.CreateFor(snapshot);
-        StationNameNormalizer normalizer = new();
-        JsonlRecordParser parser = new();
-        JsonlResultWriter writer = new(snapshot);
-        StationAccumulatorFactory accumulatorFactory = new(normalizer, snapshot, bufferPools);
+        var pipelineOptions = new PipelineOptions(
+            snapshot.MaxLineBytes,
+            snapshot.MaxUniqueStations,
+            snapshot.MaxRecords,
+            snapshot.InitialCapacity,
+            snapshot.RoundingMode,
+            SkipWhitespaceOnlyLines: false);
+
+        // Pure DI composition root: allocate stateless parser/pipeline singletons once by hand.
+        var recordParser = new JsonlRecordParser();
+        var stationNameNormalizer = new StationNameNormalizer();
+        var temperatureParser = new TemperatureParser();
+        var pipeline = new JsonlPipeline(
+            pipelineOptions,
+            recordParser,
+            stationNameNormalizer,
+            temperatureParser);
 
         return new WeatherAggregatorFactory(
-            parser,
-            accumulatorFactory,
-            writer,
+            pipeline,
             snapshot,
-            loggerFactory ?? NullLoggerFactory.Instance,
-            bufferPools.LineBuffers);
+            loggerFactory ?? NullLoggerFactory.Instance);
     }
 }

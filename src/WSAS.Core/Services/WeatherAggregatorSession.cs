@@ -1,390 +1,225 @@
-using System.Buffers;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO.Pipelines;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
 using WSAS.Common.Models;
 using WSAS.Common.Primitives;
-using WSAS.Core.Algorithms;
-using WSAS.Core.Configuration;
-using WSAS.Core.Models;
-using WSAS.Core.Services.Abstractions;
+using WSAS.Core.Errors;
+using WSAS.Core.Services.Experiments.Pipeline;
+using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Experiments.Storage;
 using WsasCoreLogMessages = WSAS.Core.Logging.WsasCoreLogMessages;
 
 namespace WSAS.Core.Services;
 
+/*
+Session Lifecycle State Machine (_state — atomic lock-free CAS transitions)
+===========================================================================
+
+                       [T2] RollbackNullReader
+               +---------------------------------------+
+               |                                       |
+               v                                       |
+  [*] -[T0]-> Ready -[T1]-> Processing --[T3]-----> Completed --[T5]--> Disposed
+                |             |   |                                        ^
+                |             |   +--[T4]---------> Faulted ----[T5]-------+
+                |             |                                            |
+                |             +--[T6] (Dispose while active)               |
+                |                     -> DisposePending --------[T7]-------+
+                |                                                          |
+                +-----------------------[T5] (Dispose before use)----------+
+
+Transitions (centralized in TryTransition):
+  [T0] ctor                                        : [*]              -> Ready
+  [T1] SessionTrigger.StartProcess                 : Ready            -> Processing
+  [T2] SessionTrigger.RollbackNullReader           : Processing       -> Ready           (non-faulting rollback)
+  [T3] SessionTrigger.Complete                     : Processing       -> Completed       (metrics readable)
+  [T4] SessionTrigger.Fault                        : Processing       -> Faulted
+  [T5] SessionTrigger.Dispose (idle / terminal)    : Ready|Comp|Fault -> Disposed        (runs CleanupResources)
+  [T6] SessionTrigger.Dispose (while active)       : Processing       -> DisposePending  (defers CleanupResources)
+  [T7] RollbackNullReader | Complete | Fault       : DisposePending   -> Disposed        (runs CleanupResources)
+*/
 internal sealed class WeatherAggregatorSession : IWeatherAggregator
 {
     private enum SessionState
     {
-        AcceptingInput,
-        Completed,
-        Faulted,
-        Disposed
+        Ready = 0,
+        Processing = 1,
+        DisposePending = 2,
+        Completed = 3,
+        Faulted = 4,
+        Disposed = 5
     }
 
-    private const int OpIdle = 0;
-    private const int OpActive = 1;
-    private const int OpDisposePending = 2;
-    private const int OpDisposed = 3;
+    private enum SessionTrigger
+    {
+        StartProcess,
+        RollbackNullReader,
+        Complete,
+        Fault,
+        Dispose
+    }
 
-    private readonly IJsonlRecordParser _parser;
-    private readonly IJsonlResultWriter _writer;
-    private readonly WsasCoreConfigurationSnapshot _options;
+    private readonly JsonlPipeline _pipeline;
     private readonly ILogger _logger;
-    private readonly ArrayPool<byte> _lineBufferPool;
     private readonly bool _metricsEnabled;
     private readonly long _sessionCreatedTimestamp;
 
-    private IStationAccumulator? _accumulator;
-    private StationAggregateEntry[]? _sortedResults;
+    private Action<string>? _releaseCorrelationId;
     private int _state;
-    private int _opState;
-    private long _physicalLineNumber;
-    private long _recordsProcessed;
-    private long _parseAndAccumulateTicks;
-    private long _payloadDeliveredTimestamp;
     private AggregationMetrics _metrics;
     private bool _hasMetrics;
-    private bool _inputCompleted;
-    private bool _hasUnconsumedTail;
 
     internal WeatherAggregatorSession(
         string correlationId,
-        IJsonlRecordParser parser,
-        IStationAccumulator accumulator,
-        IJsonlResultWriter writer,
-        WsasCoreConfigurationSnapshot options,
+        JsonlPipeline pipeline,
         ILogger logger,
-        bool enableMetrics = false,
-        ArrayPool<byte>? lineBufferPool = null)
+        Action<string>? releaseCorrelationId = null,
+        bool enableMetrics = false)
     {
         CorrelationId = correlationId;
-        _parser = parser;
-        _accumulator = accumulator;
-        _writer = writer;
-        _options = options;
+        _pipeline = pipeline;
         _logger = logger;
-        _lineBufferPool = lineBufferPool ?? WsasCoreBufferPools.Default.LineBuffers;
+        _releaseCorrelationId = releaseCorrelationId;
         _metricsEnabled = enableMetrics;
-        _state = (int)SessionState.AcceptingInput;
-        _opState = OpIdle;
+        // [T0] Initial state: [*] -> Ready.
+        _state = (int)SessionState.Ready;
 
         if (_metricsEnabled)
         {
             _sessionCreatedTimestamp = Stopwatch.GetTimestamp();
         }
 
-        TryLogSessionCreated();
+        SafeLog(() =>
+        {
+            WsasCoreLogMessages.SessionCreated(_logger, CorrelationId);
+            if (_metricsEnabled)
+            {
+                WsasCoreLogMessages.SessionMetricsEnabledWarning(_logger, CorrelationId);
+            }
+        });
     }
 
     public string CorrelationId { get; }
 
-    public ValueTask<Result<AggregationError, SequencePosition>> PushAsync(
-        ReadOnlySequence<byte> utf8Chunk,
-        bool isCompleted = false,
+    public async ValueTask<Result<AggregationError, AggregationResult>> ProcessAsync(
+        PipeReader reader,
         CancellationToken cancellationToken = default)
     {
-        if (!TryEnterOperation(out AggregationError opError))
+        // [T1] Enter active run: Ready -> Processing (or reject concurrent/completed/faulted/disposed calls).
+        if (!TryTransition(SessionTrigger.StartProcess, out _, out CoreSessionError entryError))
         {
-            return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(opError));
+            return Result<AggregationError, AggregationResult>.Err(CoreErrorMapper.ToPublicError(entryError));
         }
 
+        // Default exit trigger is [T4] (Processing -> Faulted) unless overridden to [T2] or [T3].
+        SessionTrigger exitTrigger = SessionTrigger.Fault;
         try
         {
-            var currentState = (SessionState)Volatile.Read(ref _state);
-            if (currentState != SessionState.AcceptingInput)
+            // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+            if (reader is null)
             {
-                return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidState,
-                    $"Cannot push input while session is in state '{currentState}'.",
-                    _physicalLineNumber)));
-            }
-
-            if (_inputCompleted)
-            {
-                return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidState,
-                    "Cannot push additional chunks after final stream chunk was already processed.",
-                    _physicalLineNumber)));
+                // [T2] Non-faulting argument guard: roll back Processing -> Ready on exit.
+                exitTrigger = SessionTrigger.RollbackNullReader;
+                return Err(CoreSessionErrorCode.InvalidArgument, "Input PipeReader must not be null.");
             }
 
             if (cancellationToken.IsCancellationRequested)
             {
-                var cancelErr = new AggregationError(
-                    AggregationErrorCode.Canceled,
-                    "Input push was canceled.",
-                    _physicalLineNumber);
-                FaultAndDispose(cancelErr);
-                return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(cancelErr));
+                var cancelCoreErr = new CoreSessionError(
+                    CoreSessionErrorCode.Canceled,
+                    "Aggregation processing was canceled.");
+                AggregationError publicCancelErr = CoreErrorMapper.ToPublicError(cancelCoreErr);
+                RecordFault(publicCancelErr, cancelCoreErr.Message);
+                return Result<AggregationError, AggregationResult>.Err(publicCancelErr);
             }
 
-            long chunkStart = _metricsEnabled ? Stopwatch.GetTimestamp() : 0;
-            Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
-            var consumer = new SessionLineConsumer(_parser, _accumulator!);
+            Result<PipelineError, PipelineSummary> pipelineResult = await _pipeline
+                .ProcessAsync(
+                    reader,
+                    cancellationToken,
+                    completeReader: false,
+                    enableMetrics: _metricsEnabled,
+                    rethrowIoExceptions: true)
+                .ConfigureAwait(false);
 
-            if (!JsonlFraming.ProcessChunk(
-                    utf8Chunk,
-                    isCompleted,
-                    _options.MaxLineBytes,
-                    _options.MaxRecords,
-                    _lineBufferPool,
-                    unescapeScratch,
-                    ref _physicalLineNumber,
-                    ref _recordsProcessed,
-                    ref _hasUnconsumedTail,
-                    out SequencePosition consumed,
-                    ref consumer,
-                    out AggregationError error))
+            if (!pipelineResult.TryUnwrap(out PipelineSummary summary, out PipelineError pipelineError))
             {
-                FaultAndDispose(error);
-                return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(error));
+                AggregationError publicError = CoreErrorMapper.ToPublicError(pipelineError);
+                RecordFault(publicError, pipelineError.Message);
+                return Result<AggregationError, AggregationResult>.Err(publicError);
             }
 
-            if (_metricsEnabled)
-            {
-                long chunkEnd = Stopwatch.GetTimestamp();
-                _parseAndAccumulateTicks += chunkEnd - chunkStart;
-                if (isCompleted)
-                {
-                    _payloadDeliveredTimestamp = chunkEnd;
-                }
-            }
-
-            if (isCompleted)
-            {
-                _inputCompleted = true;
-            }
-
-            return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Ok(consumed));
-        }
-        catch (Exception ex)
-        {
-            TryLogUnexpectedFailure(ex);
-            var unexpectedErr = new AggregationError(
-                AggregationErrorCode.UnexpectedFailure,
-                "Unexpected failure while processing input chunk.",
-                _physicalLineNumber);
-            FaultAndDispose(unexpectedErr);
-            return ValueTask.FromResult(Result<AggregationError, SequencePosition>.Err(unexpectedErr));
-        }
-        finally
-        {
-            ExitOperation();
-        }
-    }
-
-    public ValueTask<Result<AggregationError, AggregationSummary>> CompleteAsync(
-        CancellationToken cancellationToken = default)
-    {
-        if (!TryEnterOperation(out AggregationError opError))
-        {
-            return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(opError));
-        }
-
-        try
-        {
-            var currentState = (SessionState)Volatile.Read(ref _state);
-            if (currentState != SessionState.AcceptingInput)
-            {
-                return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidState,
-                    $"Cannot complete session in state '{currentState}'.",
-                    _physicalLineNumber)));
-            }
-
-            if (cancellationToken.IsCancellationRequested)
-            {
-                var cancelErr = new AggregationError(
-                    AggregationErrorCode.Canceled,
-                    "Aggregation completion was canceled.",
-                    _physicalLineNumber);
-                FaultAndDispose(cancelErr);
-                return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(cancelErr));
-            }
-
-            if (_hasUnconsumedTail)
-            {
-                var tailErr = new AggregationError(
-                    AggregationErrorCode.InvalidState,
-                    "Unconsumed partial line remains; pass isCompleted: true on the final PushAsync call before completing.",
-                    _physicalLineNumber + 1);
-                FaultAndDispose(tailErr);
-                return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(tailErr));
-            }
-
-            long completeStart = _metricsEnabled ? Stopwatch.GetTimestamp() : 0;
-            Result<AggregationError, StationAggregateEntry[]> sortedResult = _accumulator!.BuildSortedResults();
-            if (!sortedResult.TryGetValue(out StationAggregateEntry[]? entries))
-            {
-                AggregationError buildErr = sortedResult.TryGetError(out AggregationError err)
-                    ? err
-                    : new AggregationError(AggregationErrorCode.UnexpectedFailure, "Failed to finalize aggregation results.");
-                FaultAndDispose(buildErr);
-                return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(buildErr));
-            }
-
-            _sortedResults = entries;
-            _accumulator.Dispose();
-            _accumulator = null;
-            _inputCompleted = true;
-            Volatile.Write(ref _state, (int)SessionState.Completed);
-
-            var summary = new AggregationSummary(_recordsProcessed, entries.Length);
-            TryLogSessionCompleted(summary.LinesProcessed, summary.UniqueStations);
+            ImmutableArray<StationAggregateResult> stations = MapStations(summary.Stations);
+            var result = new AggregationResult(summary.LinesProcessed, stations);
+            SafeLog(() => WsasCoreLogMessages.SessionCompleted(_logger, CorrelationId, result.LinesProcessed, result.UniqueStations));
 
             if (_metricsEnabled)
             {
                 long completeEnd = Stopwatch.GetTimestamp();
-                if (_payloadDeliveredTimestamp == 0)
-                {
-                    _payloadDeliveredTimestamp = completeStart;
-                }
-
                 double payloadWallMs = Stopwatch.GetElapsedTime(_sessionCreatedTimestamp, completeEnd).TotalMilliseconds;
-                double parseAndAccumulateMs = Stopwatch.GetElapsedTime(0, _parseAndAccumulateTicks).TotalMilliseconds;
-                double avgRecordNs = _recordsProcessed > 0
-                    ? (double)_parseAndAccumulateTicks * 1_000_000_000.0 / Stopwatch.Frequency / _recordsProcessed
+                double parseAndAccumulateMs = Stopwatch.GetElapsedTime(0, summary.ParseAndAccumulateTicks).TotalMilliseconds;
+                double avgRecordNs = summary.LinesProcessed > 0
+                    ? (double)summary.ParseAndAccumulateTicks * 1_000_000_000.0 / Stopwatch.Frequency / summary.LinesProcessed
                     : 0.0;
 
                 _metrics = new AggregationMetrics(
-                    _recordsProcessed,
-                    entries.Length,
+                    summary.LinesProcessed,
+                    result.UniqueStations,
                     payloadWallMs,
                     parseAndAccumulateMs,
-                    avgRecordNs,
-                    ResponseGenerationMs: null,
-                    TotalSessionMs: null);
+                    avgRecordNs);
                 _hasMetrics = true;
 
-                TryLogComputationMetrics(_recordsProcessed, payloadWallMs, parseAndAccumulateMs, avgRecordNs);
+                SafeLog(() => WsasCoreLogMessages.SessionComputationMetrics(
+                    _logger,
+                    CorrelationId,
+                    summary.LinesProcessed,
+                    payloadWallMs,
+                    parseAndAccumulateMs,
+                    avgRecordNs));
             }
 
-            return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Ok(summary));
+            // [T3] Success: commit Processing -> Completed in finally (after _metrics/_hasMetrics are published).
+            exitTrigger = SessionTrigger.Complete;
+            return Result<AggregationError, AggregationResult>.Ok(result);
+        }
+        catch (IOException)
+        {
+            // [T4] Transport-level IOExceptions (including host HTTP framing/limit exceptions on caller-owned PipeReaders)
+            // leave exitTrigger = SessionTrigger.Fault and propagate to the caller that owns the PipeReader.
+            _hasMetrics = false;
+            _metrics = default;
+            throw;
         }
         catch (Exception ex)
         {
-            TryLogUnexpectedFailure(ex);
-            var unexpectedErr = new AggregationError(
-                AggregationErrorCode.UnexpectedFailure,
-                "Unexpected failure while completing aggregation session.",
-                _physicalLineNumber);
-            FaultAndDispose(unexpectedErr);
-            return ValueTask.FromResult(Result<AggregationError, AggregationSummary>.Err(unexpectedErr));
+            // [T4] Unexpected internal exception: log EventId 1005 and exit via SessionTrigger.Fault.
+            SafeLog(() => WsasCoreLogMessages.UnexpectedFailure(_logger, CorrelationId, ex));
+            AggregationError publicErr = CoreErrorMapper.ToPublicError(
+                new CoreSessionError(CoreSessionErrorCode.UnexpectedException, "Unexpected failure while processing aggregation input."));
+            RecordFault(publicErr, ex.Message);
+            return Result<AggregationError, AggregationResult>.Err(publicErr);
         }
         finally
         {
-            ExitOperation();
-        }
-    }
-
-    public async ValueTask<Result<AggregationError, Unit>> WriteResultsAsync(
-        PipeWriter destination,
-        CancellationToken cancellationToken = default)
-    {
-        if (!TryEnterOperation(out AggregationError opError))
-        {
-            return Result<AggregationError, Unit>.Err(opError);
-        }
-
-        try
-        {
-            var currentState = (SessionState)Volatile.Read(ref _state);
-            if (currentState != SessionState.Completed || _sortedResults is null)
+            // Commit [T2]/[T3]/[T4], or complete deferred [T7] (DisposePending -> Disposed) if Dispose raced in.
+            bool transitioned = TryTransition(exitTrigger, out bool runCleanup, out _);
+            Debug.Assert(transitioned, $"Unexpected illegal exit transition '{exitTrigger}'.");
+            if (runCleanup)
             {
-                return Result<AggregationError, Unit>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidState,
-                    $"Cannot write results while session is in state '{currentState}'."));
+                CleanupResources();
             }
-
-            // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-            if (destination is null)
-            {
-                return Result<AggregationError, Unit>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidState,
-                    "Destination PipeWriter must not be null."));
-            }
-
-            Result<AggregationError, Unit> writeResult = await _writer
-                .WriteAsync(_sortedResults, destination, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (writeResult.TryGetError(out AggregationError writeErr))
-            {
-                TryLogSessionFailed(writeErr);
-                return Result<AggregationError, Unit>.Err(writeErr);
-            }
-
-            TryLogResultsWritten(_sortedResults.Length);
-
-            if (_metricsEnabled)
-            {
-                long writeEnd = Stopwatch.GetTimestamp();
-                double responseGenerationMs = Stopwatch.GetElapsedTime(_payloadDeliveredTimestamp, writeEnd).TotalMilliseconds;
-                double totalSessionMs = Stopwatch.GetElapsedTime(_sessionCreatedTimestamp, writeEnd).TotalMilliseconds;
-
-                _metrics = _metrics with
-                {
-                    ResponseGenerationMs = responseGenerationMs,
-                    TotalSessionMs = totalSessionMs
-                };
-
-                TryLogResponseMetrics(_sortedResults.Length, responseGenerationMs, totalSessionMs);
-            }
-
-            return Result<AggregationError, Unit>.Ok(Unit.Value);
         }
-        catch (OperationCanceledException)
-        {
-            return Result<AggregationError, Unit>.Err(new AggregationError(
-                AggregationErrorCode.Canceled,
-                "Result writing was canceled."));
-        }
-        catch (Exception ex)
-        {
-            TryLogUnexpectedFailure(ex);
-            return Result<AggregationError, Unit>.Err(new AggregationError(
-                AggregationErrorCode.UnexpectedFailure,
-                "Unexpected failure while writing JSONL results."));
-        }
-        finally
-        {
-            ExitOperation();
-        }
-    }
-
-    public Result<AggregationError, IAsyncEnumerable<StationAggregateResult>> TryReadResults(
-        CancellationToken cancellationToken = default)
-    {
-        int opState = Volatile.Read(ref _opState);
-        var currentState = (SessionState)Volatile.Read(ref _state);
-        if (opState is OpDisposePending or OpDisposed || currentState != SessionState.Completed || _sortedResults is null)
-        {
-            SessionState displayState = opState is OpDisposePending or OpDisposed
-                ? SessionState.Disposed
-                : currentState;
-            return Result<AggregationError, IAsyncEnumerable<StationAggregateResult>>.Err(new AggregationError(
-                AggregationErrorCode.InvalidState,
-                $"Cannot read results while session is in state '{displayState}'."));
-        }
-
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Result<AggregationError, IAsyncEnumerable<StationAggregateResult>>.Err(new AggregationError(
-                AggregationErrorCode.Canceled,
-                "Result reading was canceled."));
-        }
-
-        return Result<AggregationError, IAsyncEnumerable<StationAggregateResult>>.Ok(
-            new StationResultAsyncEnumerable(this, _sortedResults, cancellationToken));
     }
 
     public bool TryGetMetrics(out AggregationMetrics metrics)
     {
-        int opState = Volatile.Read(ref _opState);
-        var currentState = (SessionState)Volatile.Read(ref _state);
-        if (opState is OpDisposePending or OpDisposed || !_metricsEnabled || !_hasMetrics || currentState != SessionState.Completed)
+        // Read guard: metrics are published before [T3] and visible only while in SessionState.Completed.
+        if (!_metricsEnabled || !_hasMetrics || Volatile.Read(ref _state) != (int)SessionState.Completed)
         {
             metrics = default;
             return false;
@@ -396,29 +231,12 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
     public void Dispose()
     {
-        while (true)
+        // [T5] Ready|Completed|Faulted -> Disposed (runCleanup = true);
+        // [T6] Processing -> DisposePending (runCleanup = false);
+        // Disposed|DisposePending -> idempotent no-op.
+        if (TryTransition(SessionTrigger.Dispose, out bool runCleanup, out _) && runCleanup)
         {
-            int current = Volatile.Read(ref _opState);
-            if (current is OpDisposed or OpDisposePending)
-            {
-                return;
-            }
-
-            if (current == OpIdle)
-            {
-                if (Interlocked.CompareExchange(ref _opState, OpDisposed, OpIdle) == OpIdle)
-                {
-                    CleanupResources();
-                    return;
-                }
-
-                continue;
-            }
-
-            if (Interlocked.CompareExchange(ref _opState, OpDisposePending, OpActive) == OpActive)
-            {
-                return;
-            }
+            CleanupResources();
         }
     }
 
@@ -428,244 +246,133 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         return ValueTask.CompletedTask;
     }
 
-    private readonly struct SessionLineConsumer(IJsonlRecordParser parser, IStationAccumulator accumulator) : IJsonlLineConsumer
+    private bool TryTransition(SessionTrigger trigger, out bool runCleanup, out CoreSessionError error)
     {
-        public bool TryConsumeLine(
-            ReadOnlySpan<byte> lineSpan,
-            Span<byte> unescapeScratch,
-            long physicalLineNumber,
-            out AggregationError error)
+        while (true)
         {
-            Result<AggregationError, Unit> parseResult = parser.TryParseLine(
-                lineSpan,
-                unescapeScratch,
-                physicalLineNumber,
-                out ReadOnlySpan<byte> stationUtf8,
-                out short temperatureTenths);
-
-            if (parseResult.TryGetError(out error))
+            var current = (SessionState)Volatile.Read(ref _state);
+            (SessionState Next, bool Cleanup)? move = (current, trigger) switch
             {
+                (SessionState.Ready, SessionTrigger.StartProcess)                               => (SessionState.Processing, false),     // [T1]
+                (SessionState.Processing, SessionTrigger.RollbackNullReader)                    => (SessionState.Ready, false),          // [T2]
+                (SessionState.Processing, SessionTrigger.Complete)                              => (SessionState.Completed, false),      // [T3]
+                (SessionState.Processing, SessionTrigger.Fault)                                 => (SessionState.Faulted, false),        // [T4]
+                (SessionState.Ready or SessionState.Completed or SessionState.Faulted,
+                    SessionTrigger.Dispose)                                                     => (SessionState.Disposed, true),        // [T5]
+                (SessionState.Processing, SessionTrigger.Dispose)                               => (SessionState.DisposePending, false), // [T6]
+                (SessionState.DisposePending,
+                    SessionTrigger.RollbackNullReader or SessionTrigger.Complete or SessionTrigger.Fault)
+                                                                                                => (SessionState.Disposed, true),        // [T7]
+                _                                                                               => null
+            };
+
+            if (move is null)
+            {
+                runCleanup = false;
+                error = BuildIllegalTransitionError(current, trigger);
                 return false;
             }
 
-            Result<AggregationError, Unit> recordResult = accumulator.TryRecord(
-                stationUtf8,
-                temperatureTenths,
-                physicalLineNumber);
-            if (recordResult.TryGetError(out error))
+            if (Interlocked.CompareExchange(ref _state, (int)move.Value.Next, (int)current) == (int)current)
             {
-                return false;
+                runCleanup = move.Value.Cleanup;
+                error = default;
+                return true;
             }
-
-            error = default;
-            return true;
         }
     }
 
-    private void FaultAndDispose(AggregationError error)
+    private static CoreSessionError BuildIllegalTransitionError(SessionState current, SessionTrigger trigger)
     {
-        Volatile.Write(ref _state, (int)SessionState.Faulted);
-        _accumulator?.Dispose();
-        _accumulator = null;
-        _sortedResults = null;
+        if (trigger != SessionTrigger.StartProcess)
+        {
+            return default;
+        }
+
+        return current switch
+        {
+            SessionState.Processing or SessionState.DisposePending => new CoreSessionError(
+                CoreSessionErrorCode.ConcurrentSessionAccess,
+                "Concurrent operations on the same weather aggregator session are not supported."),
+            SessionState.Disposed => new CoreSessionError(
+                CoreSessionErrorCode.SessionDisposed,
+                "Cannot access session after it has been disposed."),
+            SessionState.Completed => new CoreSessionError(
+                CoreSessionErrorCode.InvalidSessionTransition,
+                "Cannot process input because this session has already completed."),
+            SessionState.Faulted => new CoreSessionError(
+                CoreSessionErrorCode.InvalidSessionTransition,
+                "Cannot process input because this session has faulted."),
+            _ => new CoreSessionError(
+                CoreSessionErrorCode.InvalidSessionTransition,
+                "Cannot process input in the current session state.")
+        };
+    }
+
+    private void RecordFault(in AggregationError publicError, string internalDiagnostic)
+    {
         _hasMetrics = false;
         _metrics = default;
-        TryLogSessionFailed(error);
+        AggregationErrorCode code = publicError.Code;
+        long lineNumber = publicError.LineNumber;
+        SafeLog(() => WsasCoreLogMessages.SessionFailed(_logger, CorrelationId, code, lineNumber, internalDiagnostic));
     }
 
     private void CleanupResources()
     {
-        Volatile.Write(ref _state, (int)SessionState.Disposed);
-        _accumulator?.Dispose();
-        _accumulator = null;
-        _sortedResults = null;
         _hasMetrics = false;
         _metrics = default;
-        TryLogSessionDisposed();
-    }
 
-    private bool TryEnterOperation(out AggregationError error)
-    {
-        int prior = Interlocked.CompareExchange(ref _opState, OpActive, OpIdle);
-        if (prior == OpIdle)
+        Action<string>? release = Interlocked.Exchange(ref _releaseCorrelationId, null);
+        if (release is not null)
         {
-            error = default;
-            return true;
-        }
-
-        long line = Volatile.Read(ref _physicalLineNumber);
-        error = prior == OpActive
-            ? new AggregationError(
-                AggregationErrorCode.InvalidState,
-                "Concurrent operations on the same weather aggregator session are not supported.",
-                line)
-            : new AggregationError(
-                AggregationErrorCode.InvalidState,
-                "Cannot access session after it has been disposed.",
-                line);
-        return false;
-    }
-
-    private void ExitOperation()
-    {
-        if (Interlocked.CompareExchange(ref _opState, OpIdle, OpActive) == OpDisposePending &&
-            Interlocked.Exchange(ref _opState, OpDisposed) == OpDisposePending)
-        {
-            CleanupResources();
-        }
-    }
-
-    private void TryLogSessionCreated()
-    {
-        try
-        {
-            WsasCoreLogMessages.SessionCreated(_logger, CorrelationId);
-            if (_metricsEnabled)
+            try
             {
-                WsasCoreLogMessages.SessionMetricsEnabledWarning(_logger, CorrelationId);
+                release(CorrelationId);
+            }
+            catch
+            {
+                // Swallow callback errors during disposal.
             }
         }
-        catch
-        {
-            // Untrusted ILogger failures must not leak pooled buffers or abort lifecycle transitions.
-        }
+
+        SafeLog(() => WsasCoreLogMessages.SessionDisposed(_logger, CorrelationId));
     }
 
-    private void TryLogSessionCompleted(long linesProcessed, int uniqueStations)
+    private static ImmutableArray<StationAggregateResult> MapStations(ImmutableArray<StationSummary> summaries)
+    {
+        if (summaries.IsDefaultOrEmpty)
+        {
+            return ImmutableArray<StationAggregateResult>.Empty;
+        }
+
+        var results = new StationAggregateResult[summaries.Length];
+        for (int i = 0; i < summaries.Length; i++)
+        {
+            StationSummary summary = summaries[i];
+            results[i] = new StationAggregateResult(
+                summary.StationName,
+                summary.Min,
+                summary.Mean,
+                summary.Max);
+        }
+
+        return ImmutableCollectionsMarshal.AsImmutableArray(results);
+    }
+
+    private static Result<AggregationError, AggregationResult> Err(CoreSessionErrorCode code, string message)
+        => Result<AggregationError, AggregationResult>.Err(
+            CoreErrorMapper.ToPublicError(new CoreSessionError(code, message)));
+
+    private static void SafeLog(Action logAction)
     {
         try
         {
-            WsasCoreLogMessages.SessionCompleted(_logger, CorrelationId, linesProcessed, uniqueStations);
+            logAction();
         }
         catch
         {
-            // Swallow external logger failures.
-        }
-    }
-
-    private void TryLogComputationMetrics(long recordsProcessed, double payloadWallMs, double parseAndAccumulateMs, double avgRecordNs)
-    {
-        try
-        {
-            WsasCoreLogMessages.SessionComputationMetrics(_logger, CorrelationId, recordsProcessed, payloadWallMs, parseAndAccumulateMs, avgRecordNs);
-        }
-        catch
-        {
-            // Swallow external logger failures.
-        }
-    }
-
-    private void TryLogResultsWritten(int uniqueStations)
-    {
-        try
-        {
-            WsasCoreLogMessages.ResultsWritten(_logger, CorrelationId, uniqueStations);
-        }
-        catch
-        {
-            // Swallow external logger failures.
-        }
-    }
-
-    private void TryLogResponseMetrics(int uniqueStations, double responseGenerationMs, double totalSessionMs)
-    {
-        try
-        {
-            WsasCoreLogMessages.SessionResponseMetrics(_logger, CorrelationId, uniqueStations, responseGenerationMs, totalSessionMs);
-        }
-        catch
-        {
-            // Swallow external logger failures.
-        }
-    }
-
-    private void TryLogSessionFailed(in AggregationError error)
-    {
-        try
-        {
-            WsasCoreLogMessages.SessionFailed(_logger, CorrelationId, error.Code, error.LineNumber, error.Message);
-        }
-        catch
-        {
-            // Swallow external logger failures.
-        }
-    }
-
-    private void TryLogSessionDisposed()
-    {
-        try
-        {
-            WsasCoreLogMessages.SessionDisposed(_logger, CorrelationId);
-        }
-        catch
-        {
-            // Swallow external logger failures.
-        }
-    }
-
-    private void TryLogUnexpectedFailure(Exception exception)
-    {
-        try
-        {
-            WsasCoreLogMessages.UnexpectedFailure(_logger, CorrelationId, exception);
-        }
-        catch
-        {
-            // Swallow external logger failures.
-        }
-    }
-
-    private sealed class StationResultAsyncEnumerable(
-        WeatherAggregatorSession session,
-        StationAggregateEntry[] entries,
-        CancellationToken defaultToken) : IAsyncEnumerable<StationAggregateResult>
-    {
-        public IAsyncEnumerator<StationAggregateResult> GetAsyncEnumerator(CancellationToken cancellationToken = default)
-            => new Enumerator(session, entries, defaultToken, cancellationToken);
-
-        private sealed class Enumerator(
-            WeatherAggregatorSession session,
-            StationAggregateEntry[] entries,
-            CancellationToken defaultToken,
-            CancellationToken enumerationToken)
-            : IAsyncEnumerator<StationAggregateResult>
-        {
-            private int _index = -1;
-
-            public StationAggregateResult Current
-            {
-                get
-                {
-                    ref readonly StationAggregateEntry entry = ref entries[_index];
-                    return new StationAggregateResult(
-                        entry.StationName,
-                        Measurements.TenthsToDecimal(entry.MinTenths),
-                        Measurements.TenthsToDecimal(entry.MeanTenths),
-                        Measurements.TenthsToDecimal(entry.MaxTenths));
-                }
-            }
-
-            public ValueTask<bool> MoveNextAsync()
-            {
-                defaultToken.ThrowIfCancellationRequested();
-                enumerationToken.ThrowIfCancellationRequested();
-
-                if ((SessionState)Volatile.Read(ref session._state) != SessionState.Completed)
-                {
-                    return ValueTask.FromResult(false);
-                }
-
-                int next = _index + 1;
-                if (next >= entries.Length)
-                {
-                    return ValueTask.FromResult(false);
-                }
-
-                _index = next;
-                return ValueTask.FromResult(true);
-            }
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            // Swallow external logger failures so untrusted loggers never abort lifecycle transitions.
         }
     }
 }

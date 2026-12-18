@@ -6,7 +6,7 @@ internal static class WsasCoreConfigurationValidator
 {
     internal const int MaxAllowedUniqueStations = 10_000_000;
     internal const int MaxAllowedLineBytes = 1_048_576;
-    internal const int MaxAllowedFlushBatchSize = 1_000_000;
+    internal const int MaxAllowedActiveSessions = 1_000_000;
 
     internal static bool TryValidate(
         WsasCoreConfigurationSnapshot configuration,
@@ -36,15 +36,15 @@ internal static class WsasCoreConfigurationValidator
             return false;
         }
 
-        if (configuration.FlushBatchSize < 1 || configuration.FlushBatchSize > MaxAllowedFlushBatchSize)
-        {
-            error = $"FlushBatchSize ({configuration.FlushBatchSize}) must be between 1 and {MaxAllowedFlushBatchSize}.";
-            return false;
-        }
-
         if (configuration.MaxRecords <= 0 || configuration.MaxRecords > IWsasCoreConfiguration.DefaultMaxRecords)
         {
             error = $"MaxRecords ({configuration.MaxRecords}) must be between 1 and {IWsasCoreConfiguration.DefaultMaxRecords}.";
+            return false;
+        }
+
+        if (configuration.MaxActiveSessions <= 0 || configuration.MaxActiveSessions > MaxAllowedActiveSessions)
+        {
+            error = $"MaxActiveSessions ({configuration.MaxActiveSessions}) must be between 1 and {MaxAllowedActiveSessions}.";
             return false;
         }
 

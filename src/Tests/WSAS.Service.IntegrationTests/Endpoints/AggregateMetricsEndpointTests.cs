@@ -79,7 +79,7 @@ public sealed class AggregateMetricsEndpointTests
             .ToArray();
 
         CollectionAssert.AreEqual(
-            new[] { 2013, 1006, 2014, 1001, 1007, 1008, 2004, 2015 },
+            new[] { 2013, 1006, 1001, 1007, 2014, 2004, 2015 },
             requestEntries.Select(e => e.EventId).ToArray());
         Assert.AreEqual(LogLevel.Warning, requestEntries.Single(e => e.EventId == 1006).Level);
     }
@@ -123,7 +123,7 @@ public sealed class AggregateMetricsEndpointTests
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.AreEqual("ParserMalformedJson", doc.RootElement.GetProperty("errorCode").GetString());
+        Assert.AreEqual("MalformedJson", doc.RootElement.GetProperty("errorCode").GetString());
 
         var entries = provider.Entries.ToArray();
         Assert.IsTrue(entries.Any(e => e.EventId == 1006));
