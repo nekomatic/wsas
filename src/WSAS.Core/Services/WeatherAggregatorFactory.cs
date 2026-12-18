@@ -6,7 +6,7 @@ using WSAS.Common.Primitives;
 using WSAS.Core.Configuration;
 using WSAS.Core.Errors;
 using WSAS.Core.Logging;
-using WSAS.Core.Services.Experiments.Pipeline;
+using WSAS.Core.Services.Pipeline;
 
 namespace WSAS.Core.Services;
 

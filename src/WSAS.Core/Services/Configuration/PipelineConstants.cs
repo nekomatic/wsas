@@ -1,4 +1,4 @@
-namespace WSAS.Core.Services.Experiments.Configuration;
+namespace WSAS.Core.Services.Configuration;
 
 /// <summary>
 /// Shared protocol limits and default capacity constants used across the JSONL aggregation pipeline.

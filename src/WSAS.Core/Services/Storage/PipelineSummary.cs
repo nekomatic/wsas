@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 
-namespace WSAS.Core.Services.Experiments.Storage;
+namespace WSAS.Core.Services.Storage;
 
 internal readonly record struct PipelineSummary(
     long LinesProcessed,

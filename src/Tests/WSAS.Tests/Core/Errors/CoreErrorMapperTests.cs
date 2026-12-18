@@ -1,6 +1,6 @@
 using WSAS.Common.Errors;
 using WSAS.Core.Errors;
-using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Primitives;
 
 namespace WSAS.Tests.Core.Errors;
 

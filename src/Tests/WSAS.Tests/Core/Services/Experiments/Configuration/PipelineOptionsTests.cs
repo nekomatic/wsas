@@ -1,4 +1,4 @@
-using WSAS.Core.Services.Experiments.Configuration;
+using WSAS.Core.Services.Configuration;
 
 namespace WSAS.Tests.Core.Services.Experiments.Configuration;
 

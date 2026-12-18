@@ -1,10 +1,10 @@
 using System.Buffers;
 using System.Text;
 using WSAS.Common.Primitives;
-using WSAS.Core.Services.Experiments.Configuration;
-using WSAS.Core.Services.Experiments.Pipeline;
-using WSAS.Core.Services.Experiments.Primitives;
-using WSAS.Core.Services.Experiments.Storage;
+using WSAS.Core.Services.Configuration;
+using WSAS.Core.Services.Pipeline;
+using WSAS.Core.Services.Primitives;
+using WSAS.Core.Services.Storage;
 
 namespace WSAS.Tests.Core.Services.Experiments.Pipeline;
 

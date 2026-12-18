@@ -1,11 +1,11 @@
 using System.Buffers;
 using WSAS.Common.Primitives;
-using WSAS.Core.Services.Experiments.Configuration;
-using WSAS.Core.Services.Experiments.Parsing;
-using WSAS.Core.Services.Experiments.Primitives;
-using WSAS.Core.Services.Experiments.Storage;
+using WSAS.Core.Services.Configuration;
+using WSAS.Core.Services.Parsing;
+using WSAS.Core.Services.Primitives;
+using WSAS.Core.Services.Storage;
 
-namespace WSAS.Core.Services.Experiments.Pipeline;
+namespace WSAS.Core.Services.Pipeline;
 
 internal sealed class JsonlProcessor
 {

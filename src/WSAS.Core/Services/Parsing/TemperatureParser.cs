@@ -1,9 +1,9 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using WSAS.Common.Primitives;
-using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Primitives;
 
-namespace WSAS.Core.Services.Experiments.Parsing;
+namespace WSAS.Core.Services.Parsing;
 
 internal sealed class TemperatureParser
 {

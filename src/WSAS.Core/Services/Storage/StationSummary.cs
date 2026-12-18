@@ -1,4 +1,4 @@
-namespace WSAS.Core.Services.Experiments.Storage;
+namespace WSAS.Core.Services.Storage;
 
 internal readonly record struct StationSummary(
     string StationName,

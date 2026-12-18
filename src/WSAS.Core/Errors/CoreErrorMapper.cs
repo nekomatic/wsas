@@ -1,5 +1,5 @@
 using WSAS.Common.Errors;
-using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Primitives;
 
 namespace WSAS.Core.Errors;
 

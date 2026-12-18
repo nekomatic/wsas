@@ -1,10 +1,10 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using WSAS.Common.Primitives;
-using WSAS.Core.Services.Experiments.Configuration;
-using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Configuration;
+using WSAS.Core.Services.Primitives;
 
-namespace WSAS.Core.Services.Experiments.Storage;
+namespace WSAS.Core.Services.Storage;
 
 // Per-stream, single-threaded accumulator (one isolated instance per active request; no locking needed).
 //

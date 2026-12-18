@@ -1,6 +1,6 @@
 using WSAS.Common.Primitives;
 
-namespace WSAS.Core.Services.Experiments.Primitives;
+namespace WSAS.Core.Services.Primitives;
 
 /// <summary>
 /// Provides factory and extension helpers for constructing, propagating, and unwrapping

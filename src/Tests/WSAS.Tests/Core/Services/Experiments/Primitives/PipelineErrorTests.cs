@@ -1,4 +1,4 @@
-using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Primitives;
 
 namespace WSAS.Tests.Core.Services.Experiments.Primitives;
 

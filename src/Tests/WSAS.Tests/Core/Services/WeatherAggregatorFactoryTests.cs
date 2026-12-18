@@ -6,9 +6,9 @@ using WSAS.Common.Primitives;
 using WSAS.Core.Configuration;
 using WSAS.Core.Errors;
 using WSAS.Core.Services;
-using WSAS.Core.Services.Experiments.Configuration;
-using WSAS.Core.Services.Experiments.Parsing;
-using WSAS.Core.Services.Experiments.Pipeline;
+using WSAS.Core.Services.Configuration;
+using WSAS.Core.Services.Parsing;
+using WSAS.Core.Services.Pipeline;
 using WSAS.Tests.Core.TestDoubles;
 
 namespace WSAS.Tests.Core.Services;

@@ -1,4 +1,4 @@
-namespace WSAS.Core.Services.Experiments.Primitives;
+namespace WSAS.Core.Services.Primitives;
 
 internal enum PipelineErrorCode
 {

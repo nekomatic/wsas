@@ -1,6 +1,6 @@
-using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Primitives;
 
-namespace WSAS.Core.Services.Experiments.Configuration;
+namespace WSAS.Core.Services.Configuration;
 
 /// <summary>
 /// Configuration limits controlling memory bounds, rounding behavior, and record intake for an experimental JSONL pipeline run.

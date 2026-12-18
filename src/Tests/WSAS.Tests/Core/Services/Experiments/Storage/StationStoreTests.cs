@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using WSAS.Common.Primitives;
-using WSAS.Core.Services.Experiments.Primitives;
-using WSAS.Core.Services.Experiments.Storage;
+using WSAS.Core.Services.Primitives;
+using WSAS.Core.Services.Storage;
 
 namespace WSAS.Tests.Core.Services.Experiments.Storage;
 

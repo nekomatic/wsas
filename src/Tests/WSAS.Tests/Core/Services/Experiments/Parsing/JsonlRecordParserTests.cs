@@ -1,9 +1,9 @@
 using System.Buffers;
 using System.Text;
 using WSAS.Common.Primitives;
-using WSAS.Core.Services.Experiments.Configuration;
-using WSAS.Core.Services.Experiments.Parsing;
-using WSAS.Core.Services.Experiments.Primitives;
+using WSAS.Core.Services.Configuration;
+using WSAS.Core.Services.Parsing;
+using WSAS.Core.Services.Primitives;
 
 namespace WSAS.Tests.Core.Services.Experiments.Parsing;
 

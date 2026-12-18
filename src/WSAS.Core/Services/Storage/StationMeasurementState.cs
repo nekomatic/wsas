@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace WSAS.Core.Services.Experiments.Storage;
+namespace WSAS.Core.Services.Storage;
 
 internal struct StationMeasurementState
 {

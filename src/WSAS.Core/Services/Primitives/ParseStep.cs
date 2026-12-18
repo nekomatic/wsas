@@ -1,4 +1,4 @@
-namespace WSAS.Core.Services.Experiments.Primitives;
+namespace WSAS.Core.Services.Primitives;
 
 /// <summary>
 /// Represents the three-way outcome of an incremental single-pass parsing step over a <see cref="System.Buffers.SequenceReader{T}"/>.
