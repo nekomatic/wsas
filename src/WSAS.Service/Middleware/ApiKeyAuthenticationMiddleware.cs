@@ -23,11 +23,14 @@ internal sealed class ApiKeyAuthenticationMiddleware(
 {
     public Task InvokeAsync(HttpContext context)
     {
+        // Validate the API key in constant time before any endpoint touches the request body;
+        // on success, hand off directly to the next middleware without creating an async state machine.
         if (validator.IsValid(context.Request, out string failureReason))
         {
             return next(context);
         }
 
+        // Record the rejected attempt with correlation ID and sanitized reason only (never log header/key values).
         WsasServiceLogMessages.UnauthorizedRequest(
             logger,
             context.Request.Method,
@@ -35,10 +38,13 @@ internal sealed class ApiKeyAuthenticationMiddleware(
             context.TraceIdentifier,
             failureReason);
 
-        // Advertise ApiKey challenge and close the connection so unauthorized multi-GB uploads abort immediately.
+        // RFC 9110 requires WWW-Authenticate on 401 responses to identify the expected authentication scheme.
         context.Response.Headers.WWWAuthenticate = WsasServiceConstants.ApiKeyAuthScheme;
+
+        // Signal connection termination so unauthorized callers streaming multi-GB payloads stop transmitting immediately.
         context.Response.Headers.Connection = WsasServiceConstants.ConnectionClose;
 
+        // Build a correlated RFC 9457 ProblemDetails payload describing the authentication failure.
         ProblemDetails problem = WsasErrorHttpMapper.CreateProblemDetails(
             StatusCodes.Status401Unauthorized,
             WsasServiceConstants.UnauthorizedTitle,
@@ -46,6 +52,7 @@ internal sealed class ApiKeyAuthenticationMiddleware(
             context.Request.Path.Value,
             context.TraceIdentifier);
 
+        // Short-circuit the pipeline by tail-returning the AOT-serialized 401 ProblemDetails write task.
         return WsasErrorHttpMapper.WriteProblemDetailsAsync(
             context,
             StatusCodes.Status401Unauthorized,

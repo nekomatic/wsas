@@ -55,9 +55,7 @@ internal sealed class WsasStreamingOptions
     internal void ApplyTo(KestrelServerLimits limits)
     {
         limits.MaxRequestBodySize = MaxRequestBodyBytes;
-        limits.MinRequestBodyDataRate = new MinDataRate(
-            MinRequestBodyBytesPerSecond,
-            TimeSpan.FromSeconds(MinRequestBodyGracePeriodSeconds));
+        limits.MinRequestBodyDataRate = new MinDataRate(MinRequestBodyBytesPerSecond, TimeSpan.FromSeconds(MinRequestBodyGracePeriodSeconds));
         limits.RequestHeadersTimeout = TimeSpan.FromSeconds(RequestHeadersTimeoutSeconds);
         limits.KeepAliveTimeout = TimeSpan.FromSeconds(KeepAliveTimeoutSeconds);
     }
