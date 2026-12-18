@@ -84,7 +84,7 @@ public sealed class WeatherAggregationConcurrencyTests
                     ReadOnlySequence<byte> badJson = StationFixtures.CreateChunkedSequence(
                         JsonlPayloadBuilder.MeasurementLine("A", 1.0) + "{bad}\n", 5);
                     Assert.IsTrue((await session.PushAsync(badJson, isCompleted: true)).TryGetError(out AggregationError err));
-                    Assert.AreEqual(AggregationErrorCode.MalformedJson, err.Code);
+                    Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, err.Code);
                 }
                 else if (i % 4 == 1)
                 {

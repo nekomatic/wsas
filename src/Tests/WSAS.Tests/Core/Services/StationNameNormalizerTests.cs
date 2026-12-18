@@ -28,17 +28,17 @@ public sealed class StationNameNormalizerTests
         Assert.AreEqual("St. John's", camel);
     }
 
-    [TestMethod(DisplayName = "Propagates InvalidStationName errors when byte length is out of range.")]
+    [TestMethod(DisplayName = "Propagates ParserInvalidStationName errors when byte length is out of range.")]
     public void ValidateByteLength_EmptyOrOverlong_ReturnsInvalidStationName()
     {
         Assert.IsTrue(_normalizer.ValidateByteLength([], 5).TryGetError(out AggregationError emptyErr));
-        Assert.AreEqual(AggregationErrorCode.InvalidStationName, emptyErr.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, emptyErr.Code);
         Assert.AreEqual(5L, emptyErr.LineNumber);
 
         byte[] overlong = new byte[101];
         overlong.AsSpan().Fill((byte)'a');
         Assert.IsTrue(_normalizer.ValidateByteLength(overlong, 6).TryGetError(out AggregationError longErr));
-        Assert.AreEqual(AggregationErrorCode.InvalidStationName, longErr.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, longErr.Code);
         Assert.AreEqual(6L, longErr.LineNumber);
     }
 }

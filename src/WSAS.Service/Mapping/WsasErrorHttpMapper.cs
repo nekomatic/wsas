@@ -9,9 +9,9 @@ internal static class WsasErrorHttpMapper
 
     public static (int StatusCode, string Title) MapStatus(AggregationErrorCode errorCode) => errorCode switch
     {
-        AggregationErrorCode.MalformedJson => (StatusCodes.Status400BadRequest, "Malformed JSONL Record"),
-        AggregationErrorCode.InvalidStationName => (StatusCodes.Status400BadRequest, "Invalid Station Name"),
-        AggregationErrorCode.InvalidTemperature => (StatusCodes.Status400BadRequest, "Invalid Temperature Value"),
+        AggregationErrorCode.ParserMalformedJson => (StatusCodes.Status400BadRequest, "Malformed JSONL Record"),
+        AggregationErrorCode.ParserInvalidStationName => (StatusCodes.Status400BadRequest, "Invalid Station Name"),
+        AggregationErrorCode.ParserInvalidTemperature => (StatusCodes.Status400BadRequest, "Invalid Temperature Value"),
         AggregationErrorCode.LineTooLong => (StatusCodes.Status413PayloadTooLarge, "JSONL Line Too Long"),
         AggregationErrorCode.RecordLimitExceeded => (StatusCodes.Status413PayloadTooLarge, "Record Limit Exceeded"),
         AggregationErrorCode.StationCapacityExceeded => (StatusCodes.Status422UnprocessableEntity, "Unique Station Capacity Exceeded"),

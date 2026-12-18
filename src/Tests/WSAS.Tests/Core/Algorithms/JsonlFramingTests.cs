@@ -43,7 +43,7 @@ public sealed class JsonlFramingTests
     public void ProcessChunk_EmptyOrEolOnlyPayloads_SkipEmptyLinesAndProcessZeroRecords(string payload)
     {
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(payload, 1);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
         long physicalLine = 0;
         long recordsProcessed = 0;
         bool hasTail = false;
@@ -74,7 +74,7 @@ public sealed class JsonlFramingTests
     {
         string payload = "\n\r\n{\"a\":1}\n\n\r\n{\"b\":2}\r\n{\"c\":3}\n\n";
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(payload, 3);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
         long physicalLine = 0;
         long recordsProcessed = 0;
         bool hasTail = false;
@@ -107,7 +107,7 @@ public sealed class JsonlFramingTests
     public void ProcessChunk_TrailingCr_StrippedOnlyWhenLfTerminated()
     {
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence("{\"a\":1}\r\n{\"b\":2}\r", 2);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
         long physicalLine = 0;
         long recordsProcessed = 0;
         bool hasTail = false;
@@ -142,7 +142,7 @@ public sealed class JsonlFramingTests
 
         // First push chunk ends right between \r and \n.
         ReadOnlySequence<byte> chunk1 = StationFixtures.CreateMultiSegmentSequence(part1);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
         long physicalLine = 0;
         long recordsProcessed = 0;
         bool hasTail = false;
@@ -196,7 +196,7 @@ public sealed class JsonlFramingTests
     {
         string longLine = new('a', JsonlFraming.StackCopyThreshold + 250);
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(longLine + "\n", 128);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
         long physicalLine = 0;
         long recordsProcessed = 0;
         bool hasTail = false;
@@ -225,7 +225,7 @@ public sealed class JsonlFramingTests
     public void ProcessChunk_WhitespaceOnlyLines_ForwardedToConsumer()
     {
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence("\n   \n   ", 2);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
         long physicalLine = 0;
         long recordsProcessed = 0;
         bool hasTail = false;
@@ -252,7 +252,7 @@ public sealed class JsonlFramingTests
     [TestMethod(DisplayName = "Rejects oversized complete lines and oversized incomplete tails with LineTooLong.")]
     public void ProcessChunk_LineExceedingMaxLineBytes_ReturnsLineTooLong()
     {
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         // Oversized complete line after 2 skipped lines.
         ReadOnlySequence<byte> completeOver = StationFixtures.CreateChunkedSequence("\n\n" + new string('x', 129) + "\n", 50);
@@ -282,11 +282,11 @@ public sealed class JsonlFramingTests
     {
         string payload = JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0), ("C", 3.0)]);
         ReadOnlySequence<byte> seq = StationFixtures.CreateChunkedSequence(payload, 16);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
         long physicalLine = 0;
         long recordsProcessed = 0;
         bool hasTail = false;
-        var expectedError = new AggregationError(AggregationErrorCode.InvalidTemperature, "Forced consumer failure", 2L);
+        var expectedError = new AggregationError(AggregationErrorCode.ParserInvalidTemperature, "Forced consumer failure", 2L);
         var consumer = new RecordingConsumer
         {
             ForcedError = expectedError,
@@ -315,7 +315,7 @@ public sealed class JsonlFramingTests
     [TestMethod(DisplayName = "Accepts payloads up to maxRecords with trailing empty EOL lines and rejects excess records with RecordLimitExceeded before consuming.")]
     public void ProcessChunk_MaxRecordsBoundary_AcceptsExactLimitAndRejectsExcess()
     {
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         string atLimitPayload = JsonlPayloadBuilder.Measurements([("A", 1.0), ("B", 2.0)]) + "\n\r\n";
         ReadOnlySequence<byte> atLimitSeq = StationFixtures.CreateChunkedSequence(atLimitPayload, 10);

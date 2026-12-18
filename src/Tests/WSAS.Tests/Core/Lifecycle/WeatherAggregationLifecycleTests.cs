@@ -195,8 +195,8 @@ public sealed class WeatherAggregationLifecycleTests
     }
 
     [TestMethod(DisplayName = "Faults session, disposes accumulator immediately, logs EventId 1002, and rejects post-fault calls on mid-stream errors.")]
-    [DataRow("{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n{bad}\n", AggregationErrorCode.MalformedJson, 2L)]
-    [DataRow("\n{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n{\"stationName\":\"Berlin\",\"temperature\":100.0}\n", AggregationErrorCode.InvalidTemperature, 3L)]
+    [DataRow("{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n{bad}\n", AggregationErrorCode.ParserMalformedJson, 2L)]
+    [DataRow("\n{\"stationName\":\"Hamburg\",\"temperature\":12.0}\n{\"stationName\":\"Berlin\",\"temperature\":100.0}\n", AggregationErrorCode.ParserInvalidTemperature, 3L)]
     [DataRow("{\"stationName\":\"A\",\"temperature\":1.0}\n{\"stationName\":\"B\",\"temperature\":2.0}\n{\"stationName\":\"C\",\"temperature\":3.0}\n", AggregationErrorCode.StationCapacityExceeded, 3L)]
     public async Task MidStreamErrors_FaultDisposeAndLogCorrelationId(
         string payload,

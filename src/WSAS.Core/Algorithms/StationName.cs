@@ -18,7 +18,7 @@ internal static class StationName
         if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {
             return Result<AggregationError, Unit>.Err(new AggregationError(
-                AggregationErrorCode.InvalidStationName,
+                AggregationErrorCode.ParserInvalidStationName,
                 $"Station name UTF-8 byte length ({utf8Name.Length}) must be between {MinByteLength} and {MaxByteLength} bytes.",
                 lineNumber));
         }
@@ -34,7 +34,7 @@ internal static class StationName
         if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {
             return Result<AggregationError, int>.Err(new AggregationError(
-                AggregationErrorCode.InvalidStationName,
+                AggregationErrorCode.ParserInvalidStationName,
                 $"Station name UTF-8 byte length ({utf8Name.Length}) must be between {MinByteLength} and {MaxByteLength} bytes.",
                 lineNumber));
         }
@@ -97,7 +97,7 @@ internal static class StationName
         if ((uint)(utf8Name.Length - MinByteLength) > MaxByteLength - MinByteLength)
         {
             return Result<AggregationError, string>.Err(new AggregationError(
-                AggregationErrorCode.InvalidStationName,
+                AggregationErrorCode.ParserInvalidStationName,
                 $"Station name UTF-8 byte length ({utf8Name.Length}) must be between {MinByteLength} and {MaxByteLength} bytes.",
                 lineNumber));
         }
@@ -113,7 +113,7 @@ internal static class StationName
             if (status != OperationStatus.Done)
             {
                 return Result<AggregationError, string>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidStationName,
+                    AggregationErrorCode.ParserInvalidStationName,
                     "Station name contains invalid UTF-8 byte sequences.",
                     lineNumber));
             }
@@ -149,7 +149,7 @@ internal static class StationName
             if (!transformed.TryEncodeToUtf16(output[charPos..], out int charsWritten))
             {
                 return Result<AggregationError, string>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidStationName,
+                    AggregationErrorCode.ParserInvalidStationName,
                     "Station name Camel Case representation exceeded internal buffer size.",
                     lineNumber));
             }
@@ -176,7 +176,7 @@ internal static class StationName
             if (status != OperationStatus.Done)
             {
                 return Result<AggregationError, int>.Err(new AggregationError(
-                    AggregationErrorCode.InvalidStationName,
+                    AggregationErrorCode.ParserInvalidStationName,
                     "Station name contains invalid UTF-8 byte sequences.",
                     lineNumber));
             }
@@ -186,7 +186,7 @@ internal static class StationName
                 if ((uint)outPos >= (uint)destination.Length)
                 {
                     return Result<AggregationError, int>.Err(new AggregationError(
-                        AggregationErrorCode.InvalidStationName,
+                        AggregationErrorCode.ParserInvalidStationName,
                         "Station name case-folded representation exceeded internal buffer size.",
                         lineNumber));
                 }
@@ -199,7 +199,7 @@ internal static class StationName
                 if (!lowered.TryEncodeToUtf8(destination[outPos..], out int written))
                 {
                     return Result<AggregationError, int>.Err(new AggregationError(
-                        AggregationErrorCode.InvalidStationName,
+                        AggregationErrorCode.ParserInvalidStationName,
                         "Station name case-folded representation exceeded internal buffer size.",
                         lineNumber));
                 }

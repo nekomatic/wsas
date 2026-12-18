@@ -121,7 +121,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             }
 
             long chunkStart = _metricsEnabled ? Stopwatch.GetTimestamp() : 0;
-            Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+            Span<byte> unescapeScratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
             var consumer = new SessionLineConsumer(_parser, _accumulator!);
 
             if (!JsonlFraming.ProcessChunk(

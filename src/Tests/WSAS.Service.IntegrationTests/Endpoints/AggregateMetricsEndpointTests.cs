@@ -123,7 +123,7 @@ public sealed class AggregateMetricsEndpointTests
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.AreEqual("MalformedJson", doc.RootElement.GetProperty("errorCode").GetString());
+        Assert.AreEqual("ParserMalformedJson", doc.RootElement.GetProperty("errorCode").GetString());
 
         var entries = provider.Entries.ToArray();
         Assert.IsTrue(entries.Any(e => e.EventId == 1006));

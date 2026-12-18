@@ -145,14 +145,14 @@ public sealed class StationNameTests
         foreach (byte[] invalid in new[] { empty, hundredOneAscii, hundredOneUtf8 })
         {
             Assert.IsTrue(StationName.ValidateByteLength(invalid, 19).TryGetError(out AggregationError lenErr));
-            Assert.AreEqual(AggregationErrorCode.InvalidStationName, lenErr.Code);
+            Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, lenErr.Code);
             Assert.AreEqual(19L, lenErr.LineNumber);
 
             Assert.IsTrue(StationName.TryFoldToUtf8(invalid, foldBuf, 19).TryGetError(out AggregationError foldErr));
-            Assert.AreEqual(AggregationErrorCode.InvalidStationName, foldErr.Code);
+            Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, foldErr.Code);
 
             Assert.IsTrue(StationName.TryToCamelCase(invalid, 19).TryGetError(out AggregationError camelErr));
-            Assert.AreEqual(AggregationErrorCode.InvalidStationName, camelErr.Code);
+            Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, camelErr.Code);
         }
 
         foreach (byte[] valid in new[] { oneByte, hundredAscii, hundredUtf8 })
@@ -163,7 +163,7 @@ public sealed class StationNameTests
         }
     }
 
-    [TestMethod(DisplayName = "Rejects malformed UTF-8 byte sequences with InvalidStationName when folding or normalizing.")]
+    [TestMethod(DisplayName = "Rejects malformed UTF-8 byte sequences with ParserInvalidStationName when folding or normalizing.")]
     public void MalformedUtf8Sequences_ReturnInvalidStationName()
     {
         Span<byte> foldBuf = stackalloc byte[StationName.MaxFoldedByteBufferSize];
@@ -177,11 +177,11 @@ public sealed class StationNameTests
         foreach (byte[] bad in invalidSequences)
         {
             Assert.IsTrue(StationName.TryFoldToUtf8(bad, foldBuf, 7).TryGetError(out AggregationError foldErr));
-            Assert.AreEqual(AggregationErrorCode.InvalidStationName, foldErr.Code);
+            Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, foldErr.Code);
             Assert.AreEqual(7L, foldErr.LineNumber);
 
             Assert.IsTrue(StationName.TryToCamelCase(bad, 7).TryGetError(out AggregationError camelErr));
-            Assert.AreEqual(AggregationErrorCode.InvalidStationName, camelErr.Code);
+            Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, camelErr.Code);
             Assert.AreEqual(7L, camelErr.LineNumber);
         }
     }

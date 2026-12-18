@@ -117,7 +117,7 @@ public sealed class WeatherAggregatorSessionTests
         await session.DisposeAsync();
     }
 
-    [TestMethod(DisplayName = "Rejects truncated EOF object split across buffers with MalformedJson on exact physical line.")]
+    [TestMethod(DisplayName = "Rejects truncated EOF object split across buffers with ParserMalformedJson on exact physical line.")]
     public async Task CrossBufferInvalid_TruncatedObjectAtEof_ReturnsMalformedJson()
     {
         (WeatherAggregatorSession session, TrackingStationAccumulator acc, _) = CreateSession();
@@ -128,7 +128,7 @@ public sealed class WeatherAggregatorSessionTests
 
         ReadOnlySequence<byte> c2 = StationFixtures.CreateMultiSegmentSequence(tail, Encoding.UTF8.GetBytes("burg\",\"temperature\":12"));
         Assert.IsTrue((await session.PushAsync(c2, isCompleted: true)).TryGetError(out AggregationError err));
-        Assert.AreEqual(AggregationErrorCode.MalformedJson, err.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, err.Code);
         Assert.AreEqual(1L, err.LineNumber);
         Assert.AreEqual(1, acc.DisposeCount);
 
@@ -155,7 +155,7 @@ public sealed class WeatherAggregatorSessionTests
         ReadOnlySequence<byte> c3 = StationFixtures.CreateChunkedSequence(chunk3Bytes, 4);
         Assert.IsTrue((await session.PushAsync(c3, isCompleted: true)).TryGetError(out AggregationError err));
 
-        Assert.AreEqual(AggregationErrorCode.InvalidTemperature, err.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidTemperature, err.Code);
         Assert.AreEqual(7L, err.LineNumber);
 
         await session.DisposeAsync();
@@ -170,7 +170,7 @@ public sealed class WeatherAggregatorSessionTests
             "{\"stationName\":"u8.ToArray(),
             " \"A\",\"temperature\":1.0}\n"u8.ToArray());
         Assert.IsTrue((await s1.PushAsync(wsSeq, isCompleted: true)).TryGetError(out AggregationError e1));
-        Assert.AreEqual(AggregationErrorCode.MalformedJson, e1.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, e1.Code);
         Assert.AreEqual(1L, e1.LineNumber);
         await s1.DisposeAsync();
 
@@ -180,7 +180,7 @@ public sealed class WeatherAggregatorSessionTests
             "{\"stationName\":\"A\",\"temperature\":12.3"u8.ToArray(),
             "4}\n"u8.ToArray());
         Assert.IsTrue((await s2.PushAsync(badTempSeq, isCompleted: true)).TryGetError(out AggregationError e2));
-        Assert.AreEqual(AggregationErrorCode.InvalidTemperature, e2.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidTemperature, e2.Code);
         Assert.AreEqual(1L, e2.LineNumber);
         await s2.DisposeAsync();
 
@@ -192,7 +192,7 @@ public sealed class WeatherAggregatorSessionTests
             [0xA1],
             "\",\"temperature\":1.0}\n"u8.ToArray());
         Assert.IsTrue((await s3.PushAsync(badUtf8Seq, isCompleted: true)).TryGetError(out AggregationError e3));
-        Assert.AreEqual(AggregationErrorCode.InvalidStationName, e3.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, e3.Code);
         Assert.AreEqual(1L, e3.LineNumber);
         await s3.DisposeAsync();
 
@@ -212,7 +212,7 @@ public sealed class WeatherAggregatorSessionTests
             "{\"stationName\":\"A\",\"temperature\":1.0}\n{\"stationName\":\"B\",\"temperature\":2.0}"u8.ToArray(),
             "{\"stationName\":\"C\",\"temperature\":3.0}\n"u8.ToArray());
         Assert.IsTrue((await s5.PushAsync(missingEolSeq, isCompleted: true)).TryGetError(out AggregationError e5));
-        Assert.AreEqual(AggregationErrorCode.MalformedJson, e5.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, e5.Code);
         Assert.AreEqual(2L, e5.LineNumber);
         await s5.DisposeAsync();
 
@@ -222,7 +222,7 @@ public sealed class WeatherAggregatorSessionTests
             "{\"stationName\":\"A\",\"temperature\":1.0}\r"u8.ToArray(),
             "{\"stationName\":\"B\",\"temperature\":2.0}\n"u8.ToArray());
         Assert.IsTrue((await s6.PushAsync(bareCrSeq, isCompleted: true)).TryGetError(out AggregationError e6));
-        Assert.AreEqual(AggregationErrorCode.MalformedJson, e6.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, e6.Code);
         Assert.AreEqual(1L, e6.LineNumber);
         await s6.DisposeAsync();
 
@@ -232,7 +232,7 @@ public sealed class WeatherAggregatorSessionTests
             "{\"stationName\":\"A\",\"temperature\":1.0}\n"u8.ToArray(),
             "   "u8.ToArray());
         Assert.IsTrue((await s7.PushAsync(trailingWsSeq, isCompleted: true)).TryGetError(out AggregationError e7));
-        Assert.AreEqual(AggregationErrorCode.MalformedJson, e7.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, e7.Code);
         Assert.AreEqual(2L, e7.LineNumber);
         await s7.DisposeAsync();
     }

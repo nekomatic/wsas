@@ -131,7 +131,7 @@ public sealed class WeatherAggregationEndpointTests
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.AreEqual(400, doc.RootElement.GetProperty("status").GetInt32());
-        Assert.AreEqual("InvalidTemperature", doc.RootElement.GetProperty("errorCode").GetString());
+        Assert.AreEqual("ParserInvalidTemperature", doc.RootElement.GetProperty("errorCode").GetString());
         Assert.AreEqual(2L, doc.RootElement.GetProperty("lineNumber").GetInt64());
     }
 

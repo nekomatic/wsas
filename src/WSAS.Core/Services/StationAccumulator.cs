@@ -86,7 +86,7 @@ internal sealed class StationAccumulator : IStationAccumulator
         if (!Measurements.IsValidTenths(temperatureTenths))
         {
             return Result<AggregationError, Unit>.Err(new AggregationError(
-                AggregationErrorCode.InvalidTemperature,
+                AggregationErrorCode.ParserInvalidTemperature,
                 $"Temperature tenths value {temperatureTenths} is outside [{Measurements.MinValidTenths}, {Measurements.MaxValidTenths}].",
                 lineNumber));
         }

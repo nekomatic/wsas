@@ -22,7 +22,7 @@ public sealed class JsonlRecordParserTests
         short expectedTenths)
     {
         byte[] line = Encoding.UTF8.GetBytes($"{{\"stationName\":\"{stationName}\",\"temperature\":{temperatureText}}}");
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         Result<AggregationError, Unit> result = _parser.TryParseLine(
             line,
@@ -39,7 +39,7 @@ public sealed class JsonlRecordParserTests
     [TestMethod(DisplayName = "Parses all baked-in station fixture variants into exact UTF-8 spans.")]
     public void TryParseLine_AllStationFixtureVariants_ParseCleanly()
     {
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         foreach (StationFixtureGroup group in StationFixtures.AllGroups)
         {
@@ -73,7 +73,7 @@ public sealed class JsonlRecordParserTests
         short expectedTenths)
     {
         byte[] line = Encoding.UTF8.GetBytes(jsonLine);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         Result<AggregationError, Unit> result = _parser.TryParseLine(
             line,
@@ -87,7 +87,7 @@ public sealed class JsonlRecordParserTests
         Assert.AreEqual(expectedTenths, parsedTenths);
     }
 
-    [TestMethod(DisplayName = "Rejects redundant structural whitespace, blank lines, and malformed schemas with MalformedJson.")]
+    [TestMethod(DisplayName = "Rejects redundant structural whitespace, blank lines, and malformed schemas with ParserMalformedJson.")]
     [DataRow(" {\"stationName\":\"A\",\"temperature\":1.0}")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":1.0} ")]
     [DataRow("{\"stationName\": \"A\",\"temperature\":1.0}")]
@@ -117,21 +117,21 @@ public sealed class JsonlRecordParserTests
     {
         const long expectedLine = 17;
         byte[] line = Encoding.UTF8.GetBytes(rawLine);
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         Result<AggregationError, Unit> result = _parser.TryParseLine(line, scratch, expectedLine, out _, out _);
 
         Assert.IsTrue(result.TryGetError(out AggregationError err));
-        Assert.AreEqual(AggregationErrorCode.MalformedJson, err.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserMalformedJson, err.Code);
         Assert.IsTrue(err.HasLineNumber);
         Assert.AreEqual(expectedLine, err.LineNumber);
     }
 
-    [TestMethod(DisplayName = "Rejects empty or over-100-byte raw or unescaped station names with InvalidStationName.")]
+    [TestMethod(DisplayName = "Rejects empty or over-100-byte raw or unescaped station names with ParserInvalidStationName.")]
     public void TryParseLine_InvalidStationNameLengths_ReturnsInvalidStationNameWithLineNumber()
     {
         const long expectedLine = 23;
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         string[] invalidLines =
         [
@@ -151,13 +151,13 @@ public sealed class JsonlRecordParserTests
                 out _);
 
             Assert.IsTrue(result.TryGetError(out AggregationError err), $"Expected failure for {raw}");
-            Assert.AreEqual(AggregationErrorCode.InvalidStationName, err.Code);
+            Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, err.Code);
             Assert.IsTrue(err.HasLineNumber);
             Assert.AreEqual(expectedLine, err.LineNumber);
         }
     }
 
-    [TestMethod(DisplayName = "Rejects out-of-range, integer-only, multi-decimal, or scientific temperatures with InvalidTemperature.")]
+    [TestMethod(DisplayName = "Rejects out-of-range, integer-only, multi-decimal, or scientific temperatures with ParserInvalidTemperature.")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":100.0}")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":-100.0}")]
     [DataRow("{\"stationName\":\"A\",\"temperature\":12}")]
@@ -166,7 +166,7 @@ public sealed class JsonlRecordParserTests
     public void TryParseLine_InvalidTemperatures_ReturnsInvalidTemperatureWithLineNumber(string rawLine)
     {
         const long expectedLine = 31;
-        Span<byte> scratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes];
+        Span<byte> scratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes];
 
         Result<AggregationError, Unit> result = _parser.TryParseLine(
             Encoding.UTF8.GetBytes(rawLine),
@@ -176,7 +176,7 @@ public sealed class JsonlRecordParserTests
             out _);
 
         Assert.IsTrue(result.TryGetError(out AggregationError err));
-        Assert.AreEqual(AggregationErrorCode.InvalidTemperature, err.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidTemperature, err.Code);
         Assert.IsTrue(err.HasLineNumber);
         Assert.AreEqual(expectedLine, err.LineNumber);
     }
@@ -184,7 +184,7 @@ public sealed class JsonlRecordParserTests
     [TestMethod(DisplayName = "Returns UnexpectedFailure when unescapeScratch has fewer than 600 bytes.")]
     public void TryParseLine_UndersizedScratch_ReturnsUnexpectedFailure()
     {
-        Span<byte> smallScratch = stackalloc byte[JsonlRecordParser.MaxEscapedStationNameBytes - 1];
+        Span<byte> smallScratch = stackalloc byte[JsonlRecordParser.ParserMaxEscapedStationNameBytes - 1];
 
         Result<AggregationError, Unit> result = _parser.TryParseLine(
             "{\"stationName\":\"Hamburg\",\"temperature\":12.0}"u8,

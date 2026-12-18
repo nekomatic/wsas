@@ -8,9 +8,9 @@ namespace WSAS.Service.IntegrationTests.Mapping;
 public sealed class WsasErrorHttpMapperTests
 {
     [TestMethod(DisplayName = "Maps every AggregationErrorCode to its expected HTTP status code.")]
-    [DataRow(AggregationErrorCode.MalformedJson, StatusCodes.Status400BadRequest)]
-    [DataRow(AggregationErrorCode.InvalidStationName, StatusCodes.Status400BadRequest)]
-    [DataRow(AggregationErrorCode.InvalidTemperature, StatusCodes.Status400BadRequest)]
+    [DataRow(AggregationErrorCode.ParserMalformedJson, StatusCodes.Status400BadRequest)]
+    [DataRow(AggregationErrorCode.ParserInvalidStationName, StatusCodes.Status400BadRequest)]
+    [DataRow(AggregationErrorCode.ParserInvalidTemperature, StatusCodes.Status400BadRequest)]
     [DataRow(AggregationErrorCode.LineTooLong, StatusCodes.Status413PayloadTooLarge)]
     [DataRow(AggregationErrorCode.RecordLimitExceeded, StatusCodes.Status413PayloadTooLarge)]
     [DataRow(AggregationErrorCode.StationCapacityExceeded, StatusCodes.Status422UnprocessableEntity)]
@@ -29,13 +29,13 @@ public sealed class WsasErrorHttpMapperTests
     [TestMethod(DisplayName = "Includes lineNumber extension in ProblemDetails only when error has a positive line number.")]
     public void ToProblemDetails_ConditionallyIncludesLineNumber()
     {
-        var lineError = new AggregationError(AggregationErrorCode.MalformedJson, "Bad JSON.", LineNumber: 42);
+        var lineError = new AggregationError(AggregationErrorCode.ParserMalformedJson, "Bad JSON.", LineNumber: 42);
         var lineProblem = WsasErrorHttpMapper.ToProblemDetails(lineError, "/api/weather/aggregate", "corr-1");
 
         Assert.AreEqual(StatusCodes.Status400BadRequest, lineProblem.Status);
         Assert.AreEqual("Bad JSON.", lineProblem.Detail);
         Assert.AreEqual("/api/weather/aggregate", lineProblem.Instance);
-        Assert.AreEqual("MalformedJson", lineProblem.Extensions["errorCode"]);
+        Assert.AreEqual("ParserMalformedJson", lineProblem.Extensions["errorCode"]);
         Assert.AreEqual("corr-1", lineProblem.Extensions["correlationId"]);
         Assert.AreEqual(42L, lineProblem.Extensions["lineNumber"]);
 

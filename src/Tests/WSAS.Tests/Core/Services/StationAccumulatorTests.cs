@@ -242,11 +242,11 @@ public sealed class StationAccumulatorTests
         Assert.IsEmpty(emptyResults);
 
         Assert.IsTrue(accumulator.TryRecord("Hamburg"u8, 1000, 1).TryGetError(out AggregationError tempErr));
-        Assert.AreEqual(AggregationErrorCode.InvalidTemperature, tempErr.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidTemperature, tempErr.Code);
         Assert.AreEqual(0, accumulator.Count);
 
         Assert.IsTrue(accumulator.TryRecord([], 100, 2).TryGetError(out AggregationError nameErr));
-        Assert.AreEqual(AggregationErrorCode.InvalidStationName, nameErr.Code);
+        Assert.AreEqual(AggregationErrorCode.ParserInvalidStationName, nameErr.Code);
         Assert.AreEqual(0, accumulator.Count);
     }
 
