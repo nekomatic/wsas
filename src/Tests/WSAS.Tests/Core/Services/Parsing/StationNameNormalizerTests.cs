@@ -4,7 +4,7 @@ using WSAS.Core.Services.Configuration;
 using WSAS.Core.Services.Parsing;
 using WSAS.Core.Services.Primitives;
 
-namespace WSAS.Tests.Core.Services.Experiments.Parsing;
+namespace WSAS.Tests.Core.Services.Parsing;
 
 [TestClass]
 public sealed class StationNameNormalizerTests

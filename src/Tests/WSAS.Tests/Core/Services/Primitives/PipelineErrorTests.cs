@@ -1,6 +1,6 @@
 using WSAS.Core.Services.Primitives;
 
-namespace WSAS.Tests.Core.Services.Experiments.Primitives;
+namespace WSAS.Tests.Core.Services.Primitives;
 
 [TestClass]
 public sealed class PipelineErrorTests

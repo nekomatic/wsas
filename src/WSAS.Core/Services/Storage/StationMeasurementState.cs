@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using WSAS.Common.Models;
 
 namespace WSAS.Core.Services.Storage;
 
@@ -33,12 +34,12 @@ internal struct StationMeasurementState
         Count++;
     }
 
-    public readonly StationSummary ToSummary(
+    public readonly StationAggregateResult ToSummary(
         string stationName,
         MidpointRounding roundingMode = MidpointRounding.AwayFromZero)
     {
         long meanTenths = RoundMeanTenths(SumTenths, Count, roundingMode);
-        return new StationSummary(
+        return new StationAggregateResult(
             stationName,
             TenthsToDecimal(MinTenths),
             TenthsToDecimal(meanTenths),

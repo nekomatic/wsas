@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
+using WSAS.Common.Models;
 using WSAS.Common.Primitives;
 using WSAS.Core.Services.Configuration;
 using WSAS.Core.Services.Primitives;
@@ -70,13 +71,13 @@ internal sealed class StationStore
         return PipelineResult.Ok();
     }
 
-    public ImmutableArray<StationSummary> BuildSortedSummaries(
+    public ImmutableArray<StationAggregateResult> BuildSortedSummaries(
         MidpointRounding roundingMode = MidpointRounding.AwayFromZero)
     {
         if (_stations.Count == 0)
-            return ImmutableArray<StationSummary>.Empty;
+            return ImmutableArray<StationAggregateResult>.Empty;
 
-        var summaries = new StationSummary[_stations.Count];
+        var summaries = new StationAggregateResult[_stations.Count];
         int index = 0;
         foreach (KeyValuePair<string, StationMeasurementState> entry in _stations)
         {

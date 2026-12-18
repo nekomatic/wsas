@@ -1,6 +1,6 @@
 using WSAS.Core.Services.Configuration;
 
-namespace WSAS.Tests.Core.Services.Experiments.Configuration;
+namespace WSAS.Tests.Core.Services.Configuration;
 
 [TestClass]
 public sealed class PipelineOptionsTests

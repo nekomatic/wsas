@@ -1,6 +1,7 @@
+using WSAS.Common.Models;
 using WSAS.Core.Services.Storage;
 
-namespace WSAS.Tests.Core.Services.Experiments.Storage;
+namespace WSAS.Tests.Core.Services.Storage;
 
 [TestClass]
 public sealed class StationMeasurementStateTests
@@ -17,7 +18,7 @@ public sealed class StationMeasurementStateTests
         Assert.AreEqual(-1530L, state.SumTenths);
         Assert.AreEqual(3L, state.Count);
 
-        StationSummary summary = state.ToSummary("Antarctica");
+        StationAggregateResult summary = state.ToSummary("Antarctica");
 
         Assert.AreEqual("Antarctica", summary.StationName);
         Assert.AreEqual(-89.5m, summary.Min);

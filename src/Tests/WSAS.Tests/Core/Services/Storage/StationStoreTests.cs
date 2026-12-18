@@ -1,9 +1,10 @@
 using System.Collections.Immutable;
+using WSAS.Common.Models;
 using WSAS.Common.Primitives;
 using WSAS.Core.Services.Primitives;
 using WSAS.Core.Services.Storage;
 
-namespace WSAS.Tests.Core.Services.Experiments.Storage;
+namespace WSAS.Tests.Core.Services.Storage;
 
 [TestClass]
 public sealed class StationStoreTests
@@ -18,7 +19,7 @@ public sealed class StationStoreTests
         Assert.IsTrue(store.RecordReading("HAMBURG".AsSpan(), 150, 3).TryGetValue(out _));
         Assert.IsTrue(store.RecordReading("Amsterdam".AsSpan(), 20, 4).TryGetValue(out _));
 
-        ImmutableArray<StationSummary> summaries = store.BuildSortedSummaries();
+        ImmutableArray<StationAggregateResult> summaries = store.BuildSortedSummaries();
 
         Assert.AreEqual(3, summaries.Length);
 
@@ -58,7 +59,7 @@ public sealed class StationStoreTests
         Assert.AreEqual(4L, error.LineNumber);
         Assert.AreEqual(2, store.Count);
 
-        ImmutableArray<StationSummary> summaries = store.BuildSortedSummaries();
+        ImmutableArray<StationAggregateResult> summaries = store.BuildSortedSummaries();
         Assert.AreEqual(2, summaries.Length);
         Assert.AreEqual(2.0m, summaries[0].Mean);
     }

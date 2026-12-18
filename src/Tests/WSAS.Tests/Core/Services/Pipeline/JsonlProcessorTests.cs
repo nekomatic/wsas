@@ -6,7 +6,7 @@ using WSAS.Core.Services.Pipeline;
 using WSAS.Core.Services.Primitives;
 using WSAS.Core.Services.Storage;
 
-namespace WSAS.Tests.Core.Services.Experiments.Pipeline;
+namespace WSAS.Tests.Core.Services.Pipeline;
 
 [TestClass]
 public sealed class JsonlProcessorTests

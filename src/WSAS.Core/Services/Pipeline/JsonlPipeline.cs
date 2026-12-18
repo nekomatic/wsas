@@ -54,7 +54,7 @@ JsonlPipeline.ProcessAsync(PipeReader, CancellationToken, completeReader, enable
 Shared Leaf Types (zero internal dependencies):
 - Configuration: PipelineConstants, PipelineOptions
 - Primitives: PipelineErrorCode, PipelineError, PipelineResult, ParseStep<TVal>
-- Storage: StationMeasurementState, StationSummary, PipelineSummary
+- Storage: StationMeasurementState, PipelineSummary (emits WSAS.Common.Models.StationAggregateResult)
 */
 internal sealed class JsonlPipeline
 {

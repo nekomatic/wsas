@@ -1,7 +1,5 @@
-using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO.Pipelines;
-using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
@@ -156,8 +154,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
                 return Result<AggregationError, AggregationResult>.Err(publicError);
             }
 
-            ImmutableArray<StationAggregateResult> stations = MapStations(summary.Stations);
-            var result = new AggregationResult(summary.LinesProcessed, stations);
+            var result = new AggregationResult(summary.LinesProcessed, summary.Stations);
             SafeLog(() => WsasCoreLogMessages.SessionCompleted(_logger, CorrelationId, result.LinesProcessed, result.UniqueStations));
 
             if (_metricsEnabled)
@@ -342,27 +339,6 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         }
 
         SafeLog(() => WsasCoreLogMessages.SessionDisposed(_logger, CorrelationId));
-    }
-
-    private static ImmutableArray<StationAggregateResult> MapStations(ImmutableArray<StationSummary> summaries)
-    {
-        if (summaries.IsDefaultOrEmpty)
-        {
-            return ImmutableArray<StationAggregateResult>.Empty;
-        }
-
-        var results = new StationAggregateResult[summaries.Length];
-        for (int i = 0; i < summaries.Length; i++)
-        {
-            StationSummary summary = summaries[i];
-            results[i] = new StationAggregateResult(
-                summary.StationName,
-                summary.Min,
-                summary.Mean,
-                summary.Max);
-        }
-
-        return ImmutableCollectionsMarshal.AsImmutableArray(results);
     }
 
     private static Result<AggregationError, AggregationResult> Err(CoreSessionErrorCode code, string message)
