@@ -85,6 +85,11 @@ public sealed class CoreErrorMapperTests
             Assert.AreEqual(AggregationErrorCode.InvalidState, mapped.Code);
         }
 
+        AggregationError invalidConfig = CoreErrorMapper.ToPublicError(
+            new CoreSessionError(CoreSessionErrorCode.InvalidConfiguration, "MaxLineBytes is out of range."));
+        Assert.AreEqual(AggregationErrorCode.InvalidConfiguration, invalidConfig.Code);
+        Assert.AreEqual("MaxLineBytes is out of range.", invalidConfig.Message);
+
         AggregationError unexpected = CoreErrorMapper.ToPublicError(
             new CoreSessionError(CoreSessionErrorCode.UnexpectedException, "RAW_STACK_TRACE_LEAK"));
         Assert.AreEqual(AggregationErrorCode.UnexpectedFailure, unexpected.Code);

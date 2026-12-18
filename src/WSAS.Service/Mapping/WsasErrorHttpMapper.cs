@@ -21,6 +21,7 @@ internal static class WsasErrorHttpMapper
         AggregationErrorCode.Canceled => (ClientClosedRequestStatusCode, "Request Canceled"),
         AggregationErrorCode.InvalidState => (StatusCodes.Status500InternalServerError, "Invalid Aggregator State"),
         AggregationErrorCode.UnexpectedFailure => (StatusCodes.Status500InternalServerError, "Unexpected Aggregation Failure"),
+        AggregationErrorCode.InvalidConfiguration => (StatusCodes.Status500InternalServerError, "Invalid Core Configuration"),
         _ => (StatusCodes.Status500InternalServerError, "Internal Aggregation Error")
     };
 

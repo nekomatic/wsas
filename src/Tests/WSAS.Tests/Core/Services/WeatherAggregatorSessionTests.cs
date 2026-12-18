@@ -358,9 +358,31 @@ public sealed class WeatherAggregatorSessionTests
         Assert.IsTrue(activeResult.TryGetValue(out AggregationResult agg));
         Assert.AreEqual(1L, agg.LinesProcessed);
 
-        // Deferred cleanup has now run exactly once.
+        // Deferred cleanup has now run exactly once, and the overlapping call logged EventId 1011.
         Assert.AreEqual(1, getDisposeCallbacks());
         Assert.AreEqual(1, logs.Entries.Count(e => e.EventId.Id == 1004));
+        Assert.AreEqual(1, logs.Entries.Count(e => e.EventId.Id == 1011 && e.Message.Contains("ConcurrentSessionAccess")));
         Assert.IsFalse(session.TryGetMetrics(out _));
+    }
+
+    [TestMethod(DisplayName = "Logs EventId 1012 with CorrelationId, faults the session, and rethrows transport IOExceptions.")]
+    public async Task TransportIoException_LogsEvent1012FaultsAndRethrows()
+    {
+        (WeatherAggregatorSession session, RecordingLoggerFactory logs, _) = CreateSession(correlationId: "req-io-abort");
+        var ioReader = new ThrowingPipeReader(new IOException("Simulated TCP reset."));
+
+        await Assert.ThrowsExactlyAsync<IOException>(async () => await session.ProcessAsync(ioReader));
+
+        Assert.IsTrue(logs.Entries.Any(e =>
+            e.EventId.Id == 1012 &&
+            e.Message.Contains("req-io-abort") &&
+            e.Message.Contains("IOException") &&
+            e.Message.Contains("Simulated TCP reset.")));
+
+        PipeReader retryReader = PipeTestHelper.CreateChunkedReader("", 16);
+        Assert.IsTrue((await session.ProcessAsync(retryReader)).TryGetError(out AggregationError postFaultErr));
+        Assert.AreEqual(AggregationErrorCode.InvalidState, postFaultErr.Code);
+        await retryReader.CompleteAsync();
+        await session.DisposeAsync();
     }
 }

@@ -24,7 +24,7 @@ public sealed class WeatherAggregationLifecycleTests
             InitialCapacity = 8,
             MaxUniqueStations = 1_000
         };
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(config, loggerFactory);
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(config, loggerFactory);
         await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-lifecycle-001");
         Assert.AreEqual("req-lifecycle-001", session.CorrelationId);
 
@@ -78,7 +78,7 @@ public sealed class WeatherAggregationLifecycleTests
         await postDisposeReader.CompleteAsync();
 
         RecordedLogEntry[] reqLogs = loggerFactory.Entries.Where(e => e.Message.Contains("req-lifecycle-001")).ToArray();
-        CollectionAssert.AreEqual(new[] { 1000, 1001, 1004 }, reqLogs.Select(l => l.EventId.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { 1000, 1001, 1004, 1011 }, reqLogs.Select(l => l.EventId.Id).ToArray());
     }
 
     [TestMethod(DisplayName = "Faults session, logs EventId 1002, and rejects post-fault calls on mid-stream errors.")]
@@ -91,7 +91,7 @@ public sealed class WeatherAggregationLifecycleTests
         long expectedLine)
     {
         var loggerFactory = new RecordingLoggerFactory();
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(
             new MutableTestCoreConfiguration { InitialCapacity = 2, MaxUniqueStations = 2 },
             loggerFactory);
         await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-mid-err");
@@ -116,7 +116,7 @@ public sealed class WeatherAggregationLifecycleTests
             .Where(e => e.Message.Contains("req-mid-err"))
             .Select(e => e.EventId.Id)
             .ToArray();
-        CollectionAssert.AreEqual(new[] { 1000, 1002, 1004 }, eventIds);
+        CollectionAssert.AreEqual(new[] { 1000, 1002, 1011, 1004 }, eventIds);
     }
 
     [TestMethod(DisplayName = "Completes empty and EOL-only streams cleanly through full factory lifecycle with zero records.")]
@@ -124,7 +124,7 @@ public sealed class WeatherAggregationLifecycleTests
     [DataRow("\r\n\n")]
     public async Task EmptyAndEolOnlyLifecycle_CompletesCleanlyWithZeroOutput(string payload)
     {
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory();
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory();
 
         await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-empty");
         PipeReader reader = PipeTestHelper.CreateChunkedReader(payload, 1);
@@ -141,7 +141,7 @@ public sealed class WeatherAggregationLifecycleTests
     public async Task MetricsEnabledLifecycle_CollectsMetricsAndLogsExpectedSequence()
     {
         var loggerFactory = new RecordingLoggerFactory();
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(loggerFactory);
         await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-metrics-001", enableMetrics: true);
 
         Assert.IsFalse(session.TryGetMetrics(out _));
@@ -181,7 +181,7 @@ public sealed class WeatherAggregationLifecycleTests
     public async Task MetricsEnabledLifecycle_EmptyAndFaultedSessions_BehavePredictably()
     {
         var loggerFactory = new RecordingLoggerFactory();
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(loggerFactory);
 
         await using (IWeatherAggregator emptySession = PipeTestHelper.RequireSession(factory, "req-metrics-empty", enableMetrics: true))
         {
@@ -208,7 +208,7 @@ public sealed class WeatherAggregationLifecycleTests
     public async Task MaxRecordsExceeded_FaultsSessionAndLogs1002()
     {
         var loggerFactory = new RecordingLoggerFactory();
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(
             new MutableTestCoreConfiguration { MaxRecords = 2 },
             loggerFactory);
 

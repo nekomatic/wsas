@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
+using WSAS.Core;
 using WSAS.Core.Configuration;
 
 namespace WSAS.Tests.Core.TestDoubles;
@@ -95,6 +96,22 @@ internal static class PipeTestHelper
 
     public static PipeReader CreateMultiSegmentReader(params byte[][] segments)
         => PipeReader.Create(new SegmentedMemoryStream(segments), new StreamPipeReaderOptions(bufferSize: 16));
+
+    public static IWeatherAggregatorFactory RequireFactory(ILoggerFactory? loggerFactory = null)
+    {
+        Result<AggregationError, IWeatherAggregatorFactory> result = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
+        Assert.IsTrue(result.TryGetValue(out IWeatherAggregatorFactory? factory), "Expected CreateAggregatorFactory to succeed.");
+        return factory!;
+    }
+
+    public static IWeatherAggregatorFactory RequireFactory(
+        IWsasCoreConfiguration configuration,
+        ILoggerFactory? loggerFactory = null)
+    {
+        Result<AggregationError, IWeatherAggregatorFactory> result = WsasCoreFactory.CreateAggregatorFactory(configuration, loggerFactory);
+        Assert.IsTrue(result.TryGetValue(out IWeatherAggregatorFactory? factory), "Expected CreateAggregatorFactory to succeed.");
+        return factory!;
+    }
 
     public static IWeatherAggregator RequireSession(IWeatherAggregatorFactory factory, string correlationId, bool enableMetrics = false)
     {

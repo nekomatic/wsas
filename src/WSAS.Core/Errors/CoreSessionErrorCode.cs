@@ -15,5 +15,6 @@ internal enum CoreSessionErrorCode
     SessionDisposed = 6,
     InvalidArgument = 7,
     Canceled = 8,
-    UnexpectedException = 9
+    UnexpectedException = 9,
+    InvalidConfiguration = 10
 }

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace WSAS.Core.Configuration;
 
 /// <summary>
@@ -37,16 +39,35 @@ internal sealed class WsasCoreConfigurationSnapshot
 
     internal int MaxActiveSessions { get; }
 
-    internal static WsasCoreConfigurationSnapshot CloneFrom(IWsasCoreConfiguration configuration)
+    internal static bool TryCloneFrom(
+        IWsasCoreConfiguration? configuration,
+        [NotNullWhen(true)] out WsasCoreConfigurationSnapshot? snapshot,
+        [MaybeNullWhen(true)] out string error)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration is null)
+        {
+            snapshot = null;
+            error = "Core configuration must not be null.";
+            return false;
+        }
 
-        return new WsasCoreConfigurationSnapshot(
-            configuration.InitialCapacity,
-            configuration.MaxUniqueStations,
-            configuration.MaxLineBytes,
-            configuration.RoundingMode,
-            configuration.MaxRecords,
-            configuration.MaxActiveSessions);
+        try
+        {
+            snapshot = new WsasCoreConfigurationSnapshot(
+                configuration.InitialCapacity,
+                configuration.MaxUniqueStations,
+                configuration.MaxLineBytes,
+                configuration.RoundingMode,
+                configuration.MaxRecords,
+                configuration.MaxActiveSessions);
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            snapshot = null;
+            error = $"Failed to read core configuration: {ex.Message}";
+            return false;
+        }
     }
 }

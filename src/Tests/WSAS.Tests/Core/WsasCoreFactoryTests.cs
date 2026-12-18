@@ -3,7 +3,9 @@ using System.Reflection;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using WSAS.Common.Abstractions;
+using WSAS.Common.Errors;
 using WSAS.Common.Models;
+using WSAS.Common.Primitives;
 using WSAS.Core;
 using WSAS.Core.Configuration;
 using WSAS.Tests.Core.TestDoubles;
@@ -80,45 +82,58 @@ public sealed class WsasCoreFactoryTests
     [TestMethod(DisplayName = "Creates an isolated IWeatherAggregatorFactory with NullLoggerFactory fallback using default configuration.")]
     public void CreateAggregatorFactory_DefaultOverload_CreatesWorkingFactory()
     {
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory();
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory();
 
         using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-factory-01");
         Assert.AreEqual("req-factory-01", session.CorrelationId);
     }
 
-    [TestMethod(DisplayName = "Logs session lifecycle events to the caller-supplied ILoggerFactory when provided.")]
-    public void CreateAggregatorFactory_WithLoggerFactory_LogsSessionCreation()
+    [TestMethod(DisplayName = "Logs core factory initialization (1009) and session lifecycle events (1000) to the caller-supplied ILoggerFactory.")]
+    public void CreateAggregatorFactory_WithLoggerFactory_LogsInitializationAndSessionCreation()
     {
         var loggerFactory = new RecordingLoggerFactory();
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(loggerFactory);
+
+        Assert.IsTrue(loggerFactory.Entries.Any(e => e.EventId.Id == 1009 && e.Level == LogLevel.Information));
 
         using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-logged-01");
 
         Assert.IsTrue(loggerFactory.Entries.Any(e => e.EventId.Id == 1000 && e.Message.Contains("req-logged-01")));
     }
 
-    [TestMethod(DisplayName = "Throws ArgumentNullException when null configuration is passed to factory or validation.")]
-    public void CreateAndValidate_NullConfiguration_ThrowsArgumentNullException()
+    [TestMethod(DisplayName = "Returns InvalidConfiguration error, logs EventId 1013, and fails validation without throwing when configuration is null.")]
+    public void CreateAndValidate_NullConfiguration_ReturnsInvalidConfigurationWithoutThrowing()
     {
+        var loggerFactory = new RecordingLoggerFactory();
         IWsasCoreConfiguration nullConfig = null!;
-        Assert.ThrowsExactly<ArgumentNullException>(() => WsasCoreFactory.CreateAggregatorFactory(nullConfig));
-        Assert.ThrowsExactly<ArgumentNullException>(() => WsasCoreFactory.TryValidateConfiguration(nullConfig, out _));
+
+        Result<AggregationError, IWeatherAggregatorFactory> createResult =
+            WsasCoreFactory.CreateAggregatorFactory(nullConfig, loggerFactory);
+
+        Assert.IsTrue(createResult.TryGetError(out AggregationError err));
+        Assert.AreEqual(AggregationErrorCode.InvalidConfiguration, err.Code);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(err.Message));
+        Assert.IsTrue(loggerFactory.Entries.Any(e => e.EventId.Id == 1013 && e.Level == LogLevel.Error));
+
+        Assert.IsFalse(WsasCoreFactory.TryValidateConfiguration(nullConfig, out string? validationError));
+        Assert.IsFalse(string.IsNullOrWhiteSpace(validationError));
     }
 
-    [TestMethod(DisplayName = "Throws ArgumentException when CreateAggregatorFactory receives out-of-range configuration values.")]
+    [TestMethod(DisplayName = "Returns InvalidConfiguration error and logs EventId 1013 when CreateAggregatorFactory receives out-of-range configuration values.")]
     [DataRow(0, 100, 128, MidpointRounding.AwayFromZero, 1)]
     [DataRow(101, 100, 128, MidpointRounding.AwayFromZero, 1)]
     [DataRow(1, 0, 128, MidpointRounding.AwayFromZero, 1)]
     [DataRow(1, 10, 127, MidpointRounding.AwayFromZero, 1)]
     [DataRow(1, 10, 128, MidpointRounding.ToZero, 1)]
     [DataRow(1, 10, 128, MidpointRounding.AwayFromZero, 0)]
-    public void CreateAggregatorFactory_InvalidConfiguration_ThrowsArgumentException(
+    public void CreateAggregatorFactory_InvalidConfiguration_ReturnsInvalidConfigurationError(
         int initialCapacity,
         int maxUniqueStations,
         int maxLineBytes,
         MidpointRounding roundingMode,
         int maxActiveSessions)
     {
+        var loggerFactory = new RecordingLoggerFactory();
         var invalid = new MutableTestCoreConfiguration
         {
             InitialCapacity = initialCapacity,
@@ -128,7 +143,30 @@ public sealed class WsasCoreFactoryTests
             MaxActiveSessions = maxActiveSessions
         };
 
-        Assert.ThrowsExactly<ArgumentException>(() => WsasCoreFactory.CreateAggregatorFactory(invalid));
+        Result<AggregationError, IWeatherAggregatorFactory> createResult =
+            WsasCoreFactory.CreateAggregatorFactory(invalid, loggerFactory);
+
+        Assert.IsTrue(createResult.TryGetError(out AggregationError err));
+        Assert.AreEqual(AggregationErrorCode.InvalidConfiguration, err.Code);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(err.Message));
+        Assert.IsTrue(loggerFactory.Entries.Any(e => e.EventId.Id == 1013 && e.Level == LogLevel.Error));
+    }
+
+    [TestMethod(DisplayName = "Returns InvalidConfiguration error and fails validation without throwing when a caller configuration getter throws.")]
+    public void CreateAndValidate_ThrowingConfigurationGetter_ReturnsInvalidConfigurationWithoutThrowing()
+    {
+        var loggerFactory = new RecordingLoggerFactory();
+        var faulty = new ThrowingConfiguration();
+
+        Result<AggregationError, IWeatherAggregatorFactory> createResult =
+            WsasCoreFactory.CreateAggregatorFactory(faulty, loggerFactory);
+
+        Assert.IsTrue(createResult.TryGetError(out AggregationError err));
+        Assert.AreEqual(AggregationErrorCode.InvalidConfiguration, err.Code);
+        Assert.IsTrue(loggerFactory.Entries.Any(e => e.EventId.Id == 1013 && e.Level == LogLevel.Error));
+
+        Assert.IsFalse(WsasCoreFactory.TryValidateConfiguration(faulty, out string? validationError));
+        Assert.IsFalse(string.IsNullOrWhiteSpace(validationError));
     }
 
     [TestMethod(DisplayName = "Clones every IWsasCoreConfiguration property exactly once during creation and validation.")]
@@ -137,7 +175,7 @@ public sealed class WsasCoreFactoryTests
         var inner = new MutableTestCoreConfiguration();
         var countingCreate = new CountingConfiguration(inner);
 
-        _ = WsasCoreFactory.CreateAggregatorFactory(countingCreate);
+        Assert.IsTrue(WsasCoreFactory.CreateAggregatorFactory(countingCreate).TryGetValue(out _));
 
         Assert.AreEqual(1, countingCreate.InitialCapacityReads);
         Assert.AreEqual(1, countingCreate.MaxUniqueStationsReads);
@@ -169,7 +207,7 @@ public sealed class WsasCoreFactoryTests
             MaxActiveSessions = 4
         };
 
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(dto);
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(dto);
 
         // Mutate the consumer DTO aggressively (including invalid capacity and different rounding/line limits).
         dto.InitialCapacity = 999;
@@ -219,7 +257,7 @@ public sealed class WsasCoreFactoryTests
     [TestMethod(DisplayName = "Completes session lifecycle cleanly without leaking state when caller-supplied ILogger throws.")]
     public async Task CreateAggregatorFactory_ThrowingLogger_DoesNotBreakSessionLifecycle()
     {
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new ThrowingLoggerFactory());
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(new ThrowingLoggerFactory());
 
         await using IWeatherAggregator session = PipeTestHelper.RequireSession(factory, "req-throwing-logger", enableMetrics: true);
         PipeReader reader = PipeTestHelper.CreateChunkedReader("{\"stationName\":\"hamburg\",\"temperature\":12.0}\n", 16);
@@ -230,6 +268,16 @@ public sealed class WsasCoreFactoryTests
         Assert.AreEqual(1L, result.LinesProcessed);
         Assert.AreEqual(1, result.UniqueStations);
         Assert.AreEqual("Hamburg", result.Stations[0].StationName);
+    }
+
+    private sealed class ThrowingConfiguration : IWsasCoreConfiguration
+    {
+        public int InitialCapacity => throw new InvalidOperationException("Simulated faulty configuration getter.");
+        public int MaxUniqueStations => 100;
+        public int MaxLineBytes => 1024;
+        public MidpointRounding RoundingMode => MidpointRounding.AwayFromZero;
+        public long MaxRecords => 1_000_000_000L;
+        public int MaxActiveSessions => 1_024;
     }
 
     private sealed class ThrowingLoggerFactory : ILoggerFactory

@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 using WSAS.Common.Abstractions;
+using WSAS.Common.Errors;
+using WSAS.Common.Primitives;
 using WSAS.Core;
 using WSAS.Service.Auth;
 using WSAS.Service.Endpoints;
@@ -81,9 +83,21 @@ public abstract class Program
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<WsasCoreOptions>, WsasCoreOptionsValidator>();
         builder.Services.AddSingleton<IWeatherAggregatorFactory>(static sp =>
-            WsasCoreFactory.CreateAggregatorFactory(
+        {
+            Result<AggregationError, IWeatherAggregatorFactory> factoryResult = WsasCoreFactory.CreateAggregatorFactory(
                 sp.GetRequiredService<IOptions<WsasCoreOptions>>().Value,
-                sp.GetRequiredService<ILoggerFactory>()));
+                sp.GetRequiredService<ILoggerFactory>());
+
+            if (factoryResult.TryGetValue(out IWeatherAggregatorFactory? factory))
+            {
+                return factory;
+            }
+
+            string message = factoryResult.TryGetError(out AggregationError error)
+                ? error.Message
+                : "Failed to initialize WSAS.Core aggregator factory.";
+            throw new InvalidOperationException(message);
+        });
         builder.Services.AddSingleton<JsonlResultWriter>(static sp =>
             new JsonlResultWriter(sp.GetRequiredService<IOptions<WsasCoreOptions>>().Value.FlushBatchSize));
 

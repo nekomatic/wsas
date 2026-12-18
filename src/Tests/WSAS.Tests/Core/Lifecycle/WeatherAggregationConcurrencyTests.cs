@@ -15,7 +15,7 @@ public sealed class WeatherAggregationConcurrencyTests
     [TestMethod(DisplayName = "Processes 16 concurrent multi-chunk sessions on a shared isolated factory with zero cross-contamination.")]
     public async Task ParallelSessions_SharedFactory_ProduceIsolatedExactResults()
     {
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(new MutableTestCoreConfiguration
         {
             InitialCapacity = 8,
             MaxUniqueStations = 1_000
@@ -57,7 +57,7 @@ public sealed class WeatherAggregationConcurrencyTests
     [TestMethod(DisplayName = "Isolates mid-stream faults and cancellations so sibling concurrent sessions succeed without stalling or corruption.")]
     public async Task ParallelSessions_HalfFaultAndCancel_HealthySiblingsSucceed()
     {
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(new MutableTestCoreConfiguration
         {
             InitialCapacity = 2,
             MaxUniqueStations = 3
@@ -110,7 +110,7 @@ public sealed class WeatherAggregationConcurrencyTests
     [TestMethod(DisplayName = "Prevents stale key or stat leakage across repeated high-to-low cardinality sessions on a shared factory.")]
     public async Task RepeatedHighToLowCardinalityCycles_ZeroStaleLeakage()
     {
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(new MutableTestCoreConfiguration
         {
             InitialCapacity = 4,
             MaxUniqueStations = 1_000
@@ -164,7 +164,7 @@ public sealed class WeatherAggregationConcurrencyTests
     public async Task ConcurrentCorrelationIdAndLoggingIsolation_TagsEveryEventCorrectly()
     {
         var loggerFactory = new RecordingLoggerFactory();
-        IWeatherAggregatorFactory factory = WsasCoreFactory.CreateAggregatorFactory(loggerFactory);
+        IWeatherAggregatorFactory factory = PipeTestHelper.RequireFactory(loggerFactory);
 
         string[] observedIds = new string[16];
         Task[] tasks = Enumerable.Range(0, 16)
@@ -197,7 +197,7 @@ public sealed class WeatherAggregationConcurrencyTests
     [TestMethod(DisplayName = "Isolates contrasting configurations across independent factories concurrently without shared mutable state.")]
     public async Task IndependentFactories_ContrastingConfigurations_RemainCompletelyIsolated()
     {
-        IWeatherAggregatorFactory fAway = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
+        IWeatherAggregatorFactory fAway = PipeTestHelper.RequireFactory(new MutableTestCoreConfiguration
         {
             InitialCapacity = 2,
             RoundingMode = MidpointRounding.AwayFromZero,
@@ -205,7 +205,7 @@ public sealed class WeatherAggregationConcurrencyTests
             MaxLineBytes = 256
         });
 
-        IWeatherAggregatorFactory fEven = WsasCoreFactory.CreateAggregatorFactory(new MutableTestCoreConfiguration
+        IWeatherAggregatorFactory fEven = PipeTestHelper.RequireFactory(new MutableTestCoreConfiguration
         {
             InitialCapacity = 2,
             RoundingMode = MidpointRounding.ToEven,

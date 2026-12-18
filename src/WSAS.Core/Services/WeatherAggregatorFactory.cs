@@ -5,6 +5,7 @@ using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
 using WSAS.Core.Configuration;
 using WSAS.Core.Errors;
+using WSAS.Core.Logging;
 using WSAS.Core.Services.Experiments.Pipeline;
 
 namespace WSAS.Core.Services;
@@ -12,9 +13,11 @@ namespace WSAS.Core.Services;
 internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
 {
     internal const int MaxCorrelationIdLength = 128;
+    private const string InvalidCorrelationIdLogPlaceholder = "<invalid>";
 
     private readonly JsonlPipeline _pipeline;
     private readonly WsasCoreConfigurationSnapshot _options;
+    private readonly ILogger _factoryLogger;
     private readonly ILogger _sessionLogger;
     private readonly Action<string> _releaseCorrelationId;
     private readonly Lock _sessionsLock = new();
@@ -27,7 +30,8 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
     {
         _pipeline = pipeline;
         _options = options;
-        _sessionLogger = CreateSessionLogger(loggerFactory);
+        _factoryLogger = CreateLogger<WeatherAggregatorFactory>(loggerFactory);
+        _sessionLogger = CreateLogger<WeatherAggregatorSession>(loggerFactory);
         _releaseCorrelationId = ReleaseCorrelationId;
     }
 
@@ -46,13 +50,16 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
     {
         if (!TryNormalizeCorrelationId(correlationId, out string normalizedId))
         {
-            return Err(
+            var invalidErr = new CoreSessionError(
                 CoreSessionErrorCode.InvalidCorrelationId,
                 "Correlation ID must be a non-empty string containing at least one printable non-whitespace character.");
+            LogAdmissionRejected(InvalidCorrelationIdLogPlaceholder, invalidErr);
+            return Result<AggregationError, IWeatherAggregator>.Err(CoreErrorMapper.ToPublicError(invalidErr));
         }
 
         if (!TryReserveCorrelationId(normalizedId, out CoreSessionError reservationError))
         {
+            LogAdmissionRejected(normalizedId, reservationError);
             return Result<AggregationError, IWeatherAggregator>.Err(CoreErrorMapper.ToPublicError(reservationError));
         }
 
@@ -66,10 +73,14 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
                 enableMetrics);
             return Result<AggregationError, IWeatherAggregator>.Ok(session);
         }
-        catch
+        catch (Exception ex)
         {
             ReleaseCorrelationId(normalizedId);
-            throw;
+            LogUnexpectedCreationFailure(normalizedId, ex);
+            var unexpectedErr = new CoreSessionError(
+                CoreSessionErrorCode.UnexpectedException,
+                "Unexpected failure while creating aggregation session.");
+            return Result<AggregationError, IWeatherAggregator>.Err(CoreErrorMapper.ToPublicError(unexpectedErr));
         }
     }
 
@@ -107,22 +118,42 @@ internal sealed class WeatherAggregatorFactory : IWeatherAggregatorFactory
         }
     }
 
-    private static ILogger CreateSessionLogger(ILoggerFactory loggerFactory)
+    private void LogAdmissionRejected(string safeCorrelationId, in CoreSessionError error)
+    {
+        try
+        {
+            WsasCoreLogMessages.SessionAdmissionRejected(_factoryLogger, safeCorrelationId, error.Code, error.Message);
+        }
+        catch
+        {
+            // Swallow external logger failures so untrusted loggers never abort admission rejection.
+        }
+    }
+
+    private void LogUnexpectedCreationFailure(string safeCorrelationId, Exception exception)
+    {
+        try
+        {
+            WsasCoreLogMessages.UnexpectedFailure(_factoryLogger, safeCorrelationId, exception);
+        }
+        catch
+        {
+            // Swallow external logger failures.
+        }
+    }
+
+    private static ILogger CreateLogger<TCategory>(ILoggerFactory loggerFactory)
     {
         try
         {
             // ReSharper disable once ContextualLoggerProblem
-            return loggerFactory.CreateLogger<WeatherAggregatorSession>();
+            return loggerFactory.CreateLogger<TCategory>();
         }
         catch
         {
             return NullLogger.Instance;
         }
     }
-
-    private static Result<AggregationError, IWeatherAggregator> Err(CoreSessionErrorCode code, string message)
-        => Result<AggregationError, IWeatherAggregator>.Err(
-            CoreErrorMapper.ToPublicError(new CoreSessionError(code, message)));
 
     private static bool IsControlChar(char c) => c < 0x20 || c == 0x7F;
 

@@ -110,8 +110,11 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         CancellationToken cancellationToken = default)
     {
         // [T1] Enter active run: Ready -> Processing (or reject concurrent/completed/faulted/disposed calls).
-        if (!TryTransition(SessionTrigger.StartProcess, out _, out CoreSessionError entryError))
+        if (!TryTransition(SessionTrigger.StartProcess, out SessionState priorState, out _, out CoreSessionError entryError))
         {
+            CoreSessionErrorCode internalCode = entryError.Code;
+            string diagnostic = entryError.Message;
+            SafeLog(() => WsasCoreLogMessages.IllegalSessionTransition(_logger, CorrelationId, priorState.ToString(), internalCode, diagnostic));
             return Result<AggregationError, AggregationResult>.Err(CoreErrorMapper.ToPublicError(entryError));
         }
 
@@ -187,12 +190,13 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
             exitTrigger = SessionTrigger.Complete;
             return Result<AggregationError, AggregationResult>.Ok(result);
         }
-        catch (IOException)
+        catch (IOException ex)
         {
             // [T4] Transport-level IOExceptions (including host HTTP framing/limit exceptions on caller-owned PipeReaders)
             // leave exitTrigger = SessionTrigger.Fault and propagate to the caller that owns the PipeReader.
             _hasMetrics = false;
             _metrics = default;
+            SafeLog(() => WsasCoreLogMessages.SessionTransportInterrupted(_logger, CorrelationId, ex.GetType().Name, ex.Message));
             throw;
         }
         catch (Exception ex)
@@ -207,7 +211,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         finally
         {
             // Commit [T2]/[T3]/[T4], or complete deferred [T7] (DisposePending -> Disposed) if Dispose raced in.
-            bool transitioned = TryTransition(exitTrigger, out bool runCleanup, out _);
+            bool transitioned = TryTransition(exitTrigger, out _, out bool runCleanup, out _);
             Debug.Assert(transitioned, $"Unexpected illegal exit transition '{exitTrigger}'.");
             if (runCleanup)
             {
@@ -234,7 +238,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         // [T5] Ready|Completed|Faulted -> Disposed (runCleanup = true);
         // [T6] Processing -> DisposePending (runCleanup = false);
         // Disposed|DisposePending -> idempotent no-op.
-        if (TryTransition(SessionTrigger.Dispose, out bool runCleanup, out _) && runCleanup)
+        if (TryTransition(SessionTrigger.Dispose, out _, out bool runCleanup, out _) && runCleanup)
         {
             CleanupResources();
         }
@@ -246,28 +250,33 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
         return ValueTask.CompletedTask;
     }
 
-    private bool TryTransition(SessionTrigger trigger, out bool runCleanup, out CoreSessionError error)
+    private bool TryTransition(
+        SessionTrigger trigger,
+        out SessionState priorState,
+        out bool runCleanup,
+        out CoreSessionError error)
     {
         while (true)
         {
             var current = (SessionState)Volatile.Read(ref _state);
             (SessionState Next, bool Cleanup)? move = (current, trigger) switch
             {
-                (SessionState.Ready, SessionTrigger.StartProcess)                               => (SessionState.Processing, false),     // [T1]
-                (SessionState.Processing, SessionTrigger.RollbackNullReader)                    => (SessionState.Ready, false),          // [T2]
-                (SessionState.Processing, SessionTrigger.Complete)                              => (SessionState.Completed, false),      // [T3]
-                (SessionState.Processing, SessionTrigger.Fault)                                 => (SessionState.Faulted, false),        // [T4]
+                (SessionState.Ready, SessionTrigger.StartProcess) => (SessionState.Processing, false), // [T1]
+                (SessionState.Processing, SessionTrigger.RollbackNullReader) => (SessionState.Ready, false), // [T2]
+                (SessionState.Processing, SessionTrigger.Complete) => (SessionState.Completed, false), // [T3]
+                (SessionState.Processing, SessionTrigger.Fault) => (SessionState.Faulted, false), // [T4]
                 (SessionState.Ready or SessionState.Completed or SessionState.Faulted,
-                    SessionTrigger.Dispose)                                                     => (SessionState.Disposed, true),        // [T5]
-                (SessionState.Processing, SessionTrigger.Dispose)                               => (SessionState.DisposePending, false), // [T6]
+                    SessionTrigger.Dispose) => (SessionState.Disposed, true), // [T5]
+                (SessionState.Processing, SessionTrigger.Dispose) => (SessionState.DisposePending, false), // [T6]
                 (SessionState.DisposePending,
                     SessionTrigger.RollbackNullReader or SessionTrigger.Complete or SessionTrigger.Fault)
-                                                                                                => (SessionState.Disposed, true),        // [T7]
-                _                                                                               => null
+                    => (SessionState.Disposed, true), // [T7]
+                _ => null
             };
 
             if (move is null)
             {
+                priorState = current;
                 runCleanup = false;
                 error = BuildIllegalTransitionError(current, trigger);
                 return false;
@@ -275,6 +284,7 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
             if (Interlocked.CompareExchange(ref _state, (int)move.Value.Next, (int)current) == (int)current)
             {
+                priorState = current;
                 runCleanup = move.Value.Cleanup;
                 error = default;
                 return true;
@@ -291,21 +301,16 @@ internal sealed class WeatherAggregatorSession : IWeatherAggregator
 
         return current switch
         {
-            SessionState.Processing or SessionState.DisposePending => new CoreSessionError(
-                CoreSessionErrorCode.ConcurrentSessionAccess,
-                "Concurrent operations on the same weather aggregator session are not supported."),
+            SessionState.Processing or SessionState.DisposePending =>
+                new CoreSessionError(CoreSessionErrorCode.ConcurrentSessionAccess, "Concurrent operations on the same weather aggregator session are not supported."),
             SessionState.Disposed => new CoreSessionError(
-                CoreSessionErrorCode.SessionDisposed,
-                "Cannot access session after it has been disposed."),
+                CoreSessionErrorCode.SessionDisposed, "Cannot access session after it has been disposed."),
             SessionState.Completed => new CoreSessionError(
-                CoreSessionErrorCode.InvalidSessionTransition,
-                "Cannot process input because this session has already completed."),
+                CoreSessionErrorCode.InvalidSessionTransition, "Cannot process input because this session has already completed."),
             SessionState.Faulted => new CoreSessionError(
-                CoreSessionErrorCode.InvalidSessionTransition,
-                "Cannot process input because this session has faulted."),
+                CoreSessionErrorCode.InvalidSessionTransition, "Cannot process input because this session has faulted."),
             _ => new CoreSessionError(
-                CoreSessionErrorCode.InvalidSessionTransition,
-                "Cannot process input in the current session state.")
+                CoreSessionErrorCode.InvalidSessionTransition, "Cannot process input in the current session state.")
         };
     }
 

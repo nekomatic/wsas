@@ -20,6 +20,7 @@ public sealed class WsasErrorHttpMapperTests
     [DataRow(AggregationErrorCode.Canceled, WsasErrorHttpMapper.ClientClosedRequestStatusCode)]
     [DataRow(AggregationErrorCode.InvalidState, StatusCodes.Status500InternalServerError)]
     [DataRow(AggregationErrorCode.UnexpectedFailure, StatusCodes.Status500InternalServerError)]
+    [DataRow(AggregationErrorCode.InvalidConfiguration, StatusCodes.Status500InternalServerError)]
     [DataRow(AggregationErrorCode.Unknown, StatusCodes.Status500InternalServerError)]
     public void MapStatus_MapsAllErrorCodes(AggregationErrorCode code, int expectedStatus)
     {

@@ -30,5 +30,6 @@ public enum AggregationErrorCode
 
     // Lifecycle & internal server faults (HTTP 500)
     InvalidState = 600,
-    UnexpectedFailure = 601
+    UnexpectedFailure = 601,
+    InvalidConfiguration = 602
 }

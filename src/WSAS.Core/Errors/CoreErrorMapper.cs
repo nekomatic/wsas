@@ -89,6 +89,10 @@ internal static class CoreErrorMapper
                 error.Message,
                 error.LineNumber),
 
+        CoreSessionErrorCode.InvalidConfiguration => new AggregationError(
+            AggregationErrorCode.InvalidConfiguration,
+            error.Message),
+
         CoreSessionErrorCode.Canceled => new AggregationError(
             AggregationErrorCode.Canceled,
             error.Message,
