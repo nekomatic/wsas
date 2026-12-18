@@ -6,15 +6,19 @@ using WSAS.Common.Errors;
 using WSAS.Common.Primitives;
 using WSAS.Core;
 using WSAS.Service.Auth;
+using WSAS.Service.Configuration;
 using WSAS.Service.Endpoints;
 using WSAS.Service.Logging;
 using WSAS.Service.Middleware;
 using WSAS.Service.Options;
 using WSAS.Service.Serialization;
 
-
 namespace WSAS.Service;
 
+/// <summary>
+/// ASP.NET Core composition root for the Weather Station Aggregation Service (WSAS).
+/// Declared <c>public abstract</c> solely to support <c>WebApplicationFactory&lt;Program&gt;</c> in integration tests.
+/// </summary>
 public abstract class Program
 {
     public static void Main(string[] args)
@@ -22,66 +26,99 @@ public abstract class Program
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 
         // Load directory-mounted container secrets (e.g., /run/secrets/Authentication__ApiKey) when present.
-        builder.Configuration.AddKeyPerFile(directoryPath: "/run/secrets", optional: true, reloadOnChange: false);
+        builder.Configuration.AddKeyPerFile(
+            directoryPath: WsasServiceConstants.ContainerSecretsDirectory,
+            optional: true,
+            reloadOnChange: false);
 
+        ConfigureLogging(builder);
+        ConfigureOptions(builder);
+        ConfigureCoreServices(builder);
+
+        WebApplication app = builder.Build();
+        ConfigureHttpPipeline(app);
+        RegisterLifecycleLogging(app);
+
+        app.Run();
+    }
+
+    private static void ConfigureLogging(WebApplicationBuilder builder)
+    {
         // CreateSlimBuilder registers only SimpleConsole by default; register both built-in
         // formatters (json/simple) and bind Logging:Console dynamically so containers can switch
         // formats at runtime via configuration/env vars without rebuilding or reflection.
         builder.Logging.AddJsonConsole();
         builder.Logging.AddSimpleConsole();
+
         builder.Services.AddOptions<ConsoleLoggerOptions>()
             .Configure<IConfiguration>(static (options, configuration) =>
             {
-                IConfigurationSection consoleSection = configuration.GetSection("Logging:Console");
-                string? formatterName = consoleSection["FormatterName"];
+                IConfigurationSection consoleSection = configuration.GetSection(WsasServiceConstants.ConsoleLoggingSection);
+                string? formatterName = consoleSection[WsasServiceConstants.ConsoleFormatterNameKey];
                 if (!string.IsNullOrWhiteSpace(formatterName))
                 {
                     options.FormatterName = formatterName;
                 }
 
-                if (Enum.TryParse(consoleSection["LogToStandardErrorThreshold"], ignoreCase: true, out LogLevel threshold))
+                if (Enum.TryParse(consoleSection[WsasServiceConstants.ConsoleStderrThresholdKey], ignoreCase: true, out LogLevel threshold))
                 {
                     options.LogToStandardErrorThreshold = threshold;
                 }
             });
+
         builder.Services.Configure<SimpleConsoleFormatterOptions>(static options =>
         {
             options.SingleLine = true;
             options.UseUtcTimestamp = true;
-            options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ ";
+            options.TimestampFormat = WsasServiceConstants.SimpleTimestampFormat;
         });
+
         builder.Services.Configure<JsonConsoleFormatterOptions>(static options =>
         {
             options.UseUtcTimestamp = true;
-            options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+            options.TimestampFormat = WsasServiceConstants.JsonTimestampFormat;
         });
+    }
 
+    private static void ConfigureOptions(WebApplicationBuilder builder)
+    {
         builder.Services.AddOptions<WsasStreamingOptions>()
             .BindConfiguration(WsasStreamingOptions.SectionName)
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<WsasStreamingOptions>, WsasStreamingOptionsValidator>();
 
         builder.Services.AddOptions<KestrelServerOptions>()
-            .Configure<IOptions<WsasStreamingOptions>>(static (serverOptions, streamingOptions) => { streamingOptions.Value.ApplyTo(serverOptions.Limits); });
+            .Configure<IOptions<WsasStreamingOptions>>(static (serverOptions, streamingOptions) =>
+                streamingOptions.Value.ApplyTo(serverOptions.Limits));
 
         // Align Host graceful shutdown drain window with Wsas:Streaming:ShutdownTimeoutSeconds for in-flight 10+ GB streams.
         builder.Services.AddOptions<HostOptions>()
-            .Configure<IOptions<WsasStreamingOptions>>(static (hostOptions, streamingOptions) => { hostOptions.ShutdownTimeout = TimeSpan.FromSeconds(streamingOptions.Value.ShutdownTimeoutSeconds); });
+            .Configure<IOptions<WsasStreamingOptions>>(static (hostOptions, streamingOptions) =>
+                hostOptions.ShutdownTimeout = TimeSpan.FromSeconds(streamingOptions.Value.ShutdownTimeoutSeconds));
 
-        builder.Services.ConfigureHttpJsonOptions(options => { options.SerializerOptions.TypeInfoResolverChain.Insert(0, WsasServiceJsonContext.Default); });
+        builder.Services.ConfigureHttpJsonOptions(static options =>
+            options.SerializerOptions.TypeInfoResolverChain.Insert(0, WsasServiceJsonContext.Default));
 
         builder.Services.AddOptions<WsasAuthenticationOptions>()
             .BindConfiguration(WsasAuthenticationOptions.SectionName)
             .ValidateOnStart();
-
         builder.Services.AddSingleton<IPostConfigureOptions<WsasAuthenticationOptions>, WsasAuthenticationOptionsPostConfigure>();
         builder.Services.AddSingleton<IValidateOptions<WsasAuthenticationOptions>, WsasAuthenticationOptionsValidator>();
-        builder.Services.AddSingleton<ApiKeyValidator>();
 
         builder.Services.AddOptions<WsasCoreOptions>()
             .BindConfiguration(WsasCoreOptions.SectionName)
             .ValidateOnStart();
         builder.Services.AddSingleton<IValidateOptions<WsasCoreOptions>, WsasCoreOptionsValidator>();
+
+        // Enable standardized RFC 9457 JSON error responses (ProblemDetails) and OpenAPI schema generation.
+        builder.Services.AddProblemDetails();
+        builder.Services.AddOpenApi();
+    }
+
+    private static void ConfigureCoreServices(WebApplicationBuilder builder)
+    {
+        builder.Services.AddSingleton<ApiKeyValidator>();
+
         builder.Services.AddSingleton<IWeatherAggregatorFactory>(static sp =>
         {
             Result<AggregationError, IWeatherAggregatorFactory> factoryResult = WsasCoreFactory.CreateAggregatorFactory(
@@ -98,14 +135,13 @@ public abstract class Program
                 : "Failed to initialize WSAS.Core aggregator factory.";
             throw new InvalidOperationException(message);
         });
+
         builder.Services.AddSingleton<JsonlResultWriter>(static sp =>
             new JsonlResultWriter(sp.GetRequiredService<IOptions<WsasCoreOptions>>().Value.FlushBatchSize));
+    }
 
-        // Enable standardized RFC 9457 JSON error responses (ProblemDetails) and OpenAPI schema generation.
-        builder.Services.AddProblemDetails();
-        builder.Services.AddOpenApi();
-
-        WebApplication app = builder.Build();
+    private static void ConfigureHttpPipeline(WebApplication app)
+    {
         WsasServiceLogMessages.HostPipelineBuilding(app.Logger);
 
         // Run API-key authentication first on every request so unauthorized callers are rejected (401) before reading any stream data.
@@ -121,10 +157,6 @@ public abstract class Program
 
         app.MapWeatherAggregationEndpoints();
         WsasServiceLogMessages.WeatherEndpointsMapped(app.Logger);
-
-        RegisterLifecycleLogging(app);
-
-        app.Run();
     }
 
     private static void RegisterLifecycleLogging(WebApplication app)
@@ -157,8 +189,7 @@ public abstract class Program
                 streamingOptions.ShutdownTimeoutSeconds);
         });
 
-        app.Lifetime.ApplicationStopping.Register(() => { WsasServiceLogMessages.ServiceStopping(app.Logger); });
-
-        app.Lifetime.ApplicationStopped.Register(() => { WsasServiceLogMessages.ServiceStopped(app.Logger); });
+        app.Lifetime.ApplicationStopping.Register(() => WsasServiceLogMessages.ServiceStopping(app.Logger));
+        app.Lifetime.ApplicationStopped.Register(() => WsasServiceLogMessages.ServiceStopped(app.Logger));
     }
 }

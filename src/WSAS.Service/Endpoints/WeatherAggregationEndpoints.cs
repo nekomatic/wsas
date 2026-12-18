@@ -1,32 +1,53 @@
 using System.Diagnostics;
-using System.IO.Pipelines;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using WSAS.Common.Abstractions;
 using WSAS.Common.Errors;
 using WSAS.Common.Models;
 using WSAS.Common.Primitives;
+using WSAS.Service.Configuration;
 using WSAS.Service.Logging;
 using WSAS.Service.Mapping;
 using WSAS.Service.Serialization;
 
 namespace WSAS.Service.Endpoints;
 
+/// <summary>
+/// Maps health and streaming weather-station aggregation endpoints using AOT-safe <see cref="RequestDelegate"/> handlers.
+/// </summary>
 internal static class WeatherAggregationEndpoints
 {
-    private const string JsonlContentType = "application/x-ndjson; charset=utf-8";
-    private const string JsonContentType = "application/json; charset=utf-8";
-    private const string ProblemContentType = "application/problem+json; charset=utf-8";
+    private sealed record EndpointServices(
+        IWeatherAggregatorFactory AggregatorFactory,
+        JsonlResultWriter ResultWriter,
+        ILogger Logger);
 
+    private readonly record struct RequestTimingContext(
+        bool Enabled,
+        long RequestStartTicks,
+        long PayloadDeliveredTicks);
+
+    /// <summary>
+    /// Resolves singleton endpoint dependencies once at startup and binds all service routes.
+    /// </summary>
     public static WebApplication MapWeatherAggregationEndpoints(this WebApplication app)
     {
-        app.MapGet("/health", HandleHealthAsync)
+        var services = new EndpointServices(
+            app.Services.GetRequiredService<IWeatherAggregatorFactory>(),
+            app.Services.GetRequiredService<JsonlResultWriter>(),
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(WeatherAggregationEndpoints).FullName!));
+
+        app.MapGet(WsasServiceConstants.HealthRoute, HandleHealthAsync)
             .WithName("HealthCheck");
 
-        app.MapPost("/api/weather/aggregate", HandleAggregateAsync)
+        app.MapPost(
+                WsasServiceConstants.AggregateRoute,
+                httpContext => HandleAggregateAsync(httpContext, services, includeResponseMetrics: false))
             .WithName("AggregateWeatherStations");
 
-        app.MapPost("/api/weather/aggregate/metrics", HandleAggregateWithMetricsAsync)
+        app.MapPost(
+                WsasServiceConstants.AggregateMetricsRoute,
+                httpContext => HandleAggregateAsync(httpContext, services, includeResponseMetrics: true))
             .WithName("AggregateWeatherStationsWithMetrics");
 
         return app;
@@ -35,40 +56,35 @@ internal static class WeatherAggregationEndpoints
     private static Task HandleHealthAsync(HttpContext httpContext)
     {
         httpContext.Response.StatusCode = StatusCodes.Status200OK;
-        httpContext.Response.ContentType = JsonContentType;
+        httpContext.Response.ContentType = WsasServiceConstants.JsonContentType;
 
         return JsonSerializer.SerializeAsync(
             httpContext.Response.Body,
-            new HealthStatusResponse("healthy"),
+            new HealthStatusResponse(WsasServiceConstants.HealthyStatusValue),
             WsasServiceJsonContext.Default.HealthStatusResponse,
             httpContext.RequestAborted);
     }
 
-    private static Task HandleAggregateAsync(HttpContext httpContext)
-        => HandleAggregateCoreAsync(httpContext, includeResponseMetrics: false);
-
-    private static Task HandleAggregateWithMetricsAsync(HttpContext httpContext)
-        => HandleAggregateCoreAsync(httpContext, includeResponseMetrics: true);
-
-    private static async Task HandleAggregateCoreAsync(HttpContext httpContext, bool includeResponseMetrics)
+    private static async Task HandleAggregateAsync(
+        HttpContext httpContext,
+        EndpointServices services,
+        bool includeResponseMetrics)
     {
         long requestStartTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
-        IWeatherAggregatorFactory aggregatorFactory = httpContext.RequestServices.GetRequiredService<IWeatherAggregatorFactory>();
-        JsonlResultWriter resultWriter = httpContext.RequestServices.GetRequiredService<JsonlResultWriter>();
-        ILoggerFactory loggerFactory = httpContext.RequestServices.GetRequiredService<ILoggerFactory>();
-        ILogger logger = loggerFactory.CreateLogger(typeof(WeatherAggregationEndpoints).FullName!);
         CancellationToken cancellationToken = httpContext.RequestAborted;
         string correlationId = httpContext.TraceIdentifier;
 
-        WsasServiceLogMessages.RequestPayloadStarted(logger, correlationId);
+        WsasServiceLogMessages.RequestPayloadStarted(services.Logger, correlationId);
 
+        // 1. Acquire a correlated aggregation session from the isolated core factory.
         Result<AggregationError, IWeatherAggregator> createResult =
-            aggregatorFactory.Create(correlationId, enableMetrics: includeResponseMetrics);
+            services.AggregatorFactory.Create(correlationId, enableMetrics: includeResponseMetrics);
 
         if (!createResult.TryGetValue(out IWeatherAggregator? aggregator))
         {
             createResult.TryGetError(out AggregationError createError);
-            await FailWithAggregationErrorAsync(httpContext, logger, correlationId, createError, cancellationToken).ConfigureAwait(false);
+            await FailWithAggregationErrorAsync(httpContext, services.Logger, correlationId, createError, cancellationToken)
+                .ConfigureAwait(false);
             return;
         }
 
@@ -76,6 +92,7 @@ internal static class WeatherAggregationEndpoints
         {
             try
             {
+                // 2. Stream and aggregate the incoming JSONL payload directly from Kestrel's PipeReader.
                 Result<AggregationError, AggregationResult> processResult = await aggregator
                     .ProcessAsync(httpContext.Request.BodyReader, cancellationToken)
                     .ConfigureAwait(false);
@@ -83,29 +100,24 @@ internal static class WeatherAggregationEndpoints
                 if (!processResult.TryGetValue(out AggregationResult aggregationResult))
                 {
                     processResult.TryGetError(out AggregationError processError);
-                    await FailWithAggregationErrorAsync(httpContext, logger, correlationId, processError, cancellationToken).ConfigureAwait(false);
+                    await FailWithAggregationErrorAsync(httpContext, services.Logger, correlationId, processError, cancellationToken)
+                        .ConfigureAwait(false);
                     return;
                 }
 
                 long payloadDeliveredTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
-                WsasServiceLogMessages.RequestPayloadDelivered(logger, correlationId);
+                WsasServiceLogMessages.RequestPayloadDelivered(services.Logger, correlationId);
 
-                await WriteResultsAsync(
-                    httpContext,
-                    aggregator,
-                    resultWriter,
-                    aggregationResult,
-                    logger,
-                    correlationId,
-                    includeResponseMetrics,
-                    requestStartTicks,
-                    payloadDeliveredTicks,
-                    cancellationToken).ConfigureAwait(false);
+                // 3. Stream sorted JSONL station aggregates (plus optional trailing metrics) to the response PipeWriter.
+                var timing = new RequestTimingContext(includeResponseMetrics, requestStartTicks, payloadDeliveredTicks);
+                await WriteResultsAsync(httpContext, services, aggregator, aggregationResult, timing, cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, "Request aborted or canceled.");
-                await WriteErrorAsync(
+                // Pass CancellationToken.None so best-effort ProblemDetails can still flush if headers have not been sent.
+                WsasServiceLogMessages.ClientStreamAborted(services.Logger, correlationId, "Request aborted or canceled.");
+                await WsasErrorHttpMapper.WriteAggregationErrorAsync(
                     httpContext,
                     new AggregationError(AggregationErrorCode.Canceled, "Request was canceled or client disconnected."),
                     correlationId,
@@ -113,23 +125,23 @@ internal static class WeatherAggregationEndpoints
             }
             catch (BadHttpRequestException ex)
             {
-                WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, ex.Message);
-                // ReSharper disable once UseObjectOrCollectionInitializer
-                ProblemDetails problem = new()
-                {
-                    Status = ex.StatusCode,
-                    Title = "Bad HTTP Request",
-                    Detail = ex.Message,
-                    Instance = httpContext.Request.Path.Value,
-                };
-                problem.Extensions["correlationId"] = correlationId;
+                // BadHttpRequestException derives from IOException and is intentionally rethrown by WSAS.Core
+                // so Kestrel's authoritative status code (e.g., 413 Payload Too Large, 408 Request Timeout) is preserved.
+                WsasServiceLogMessages.ClientStreamAborted(services.Logger, correlationId, ex.Message);
+                ProblemDetails problem = WsasErrorHttpMapper.CreateProblemDetails(
+                    ex.StatusCode,
+                    WsasServiceConstants.BadHttpRequestTitle,
+                    ex.Message,
+                    httpContext.Request.Path.Value,
+                    correlationId);
 
-                await WriteProblemDetailsAsync(httpContext, ex.StatusCode, problem, CancellationToken.None).ConfigureAwait(false);
+                await WsasErrorHttpMapper.WriteProblemDetailsAsync(httpContext, ex.StatusCode, problem, CancellationToken.None)
+                    .ConfigureAwait(false);
             }
             catch (IOException ex)
             {
-                WsasServiceLogMessages.ClientStreamAborted(logger, correlationId, ex.Message);
-                await WriteErrorAsync(
+                WsasServiceLogMessages.ClientStreamAborted(services.Logger, correlationId, ex.Message);
+                await WsasErrorHttpMapper.WriteAggregationErrorAsync(
                     httpContext,
                     new AggregationError(AggregationErrorCode.Canceled, "Client connection terminated prematurely."),
                     correlationId,
@@ -140,93 +152,83 @@ internal static class WeatherAggregationEndpoints
 
     private static async Task WriteResultsAsync(
         HttpContext httpContext,
+        EndpointServices services,
         IWeatherAggregator aggregator,
-        JsonlResultWriter resultWriter,
         AggregationResult aggregationResult,
-        ILogger logger,
-        string correlationId,
-        bool includeResponseMetrics,
-        long requestStartTicks,
-        long payloadDeliveredTicks,
+        RequestTimingContext timing,
         CancellationToken cancellationToken)
     {
+        string correlationId = httpContext.TraceIdentifier;
         httpContext.Response.StatusCode = StatusCodes.Status200OK;
-        httpContext.Response.ContentType = JsonlContentType;
+        httpContext.Response.ContentType = WsasServiceConstants.JsonlContentType;
 
-        long responseStartTicks = includeResponseMetrics ? Stopwatch.GetTimestamp() : 0;
-        Result<AggregationError, Unit> writeResult = await resultWriter
+        long responseStartTicks = timing.Enabled ? Stopwatch.GetTimestamp() : 0;
+        Result<AggregationError, Unit> writeResult = await services.ResultWriter
             .WriteAsync(aggregationResult.Stations, httpContext.Response.BodyWriter, cancellationToken)
             .ConfigureAwait(false);
 
         if (writeResult.TryGetError(out AggregationError writeError))
         {
-            await FailWithAggregationErrorAsync(httpContext, logger, correlationId, writeError, cancellationToken).ConfigureAwait(false);
+            await FailWithAggregationErrorAsync(httpContext, services.Logger, correlationId, writeError, cancellationToken)
+                .ConfigureAwait(false);
             return;
         }
 
-        double payloadDeliveryMs = 0.0;
-        double responseHandlingMs = 0.0;
-        double totalRequestMs = 0.0;
-
-        if (includeResponseMetrics)
-        {
-            long responseWrittenTicks = Stopwatch.GetTimestamp();
-            double responseGenerationMs = Stopwatch.GetElapsedTime(responseStartTicks, responseWrittenTicks).TotalMilliseconds;
-            payloadDeliveryMs = Stopwatch.GetElapsedTime(requestStartTicks, payloadDeliveredTicks).TotalMilliseconds;
-            responseHandlingMs = Stopwatch.GetElapsedTime(payloadDeliveredTicks, responseWrittenTicks).TotalMilliseconds;
-            totalRequestMs = Stopwatch.GetElapsedTime(requestStartTicks, responseWrittenTicks).TotalMilliseconds;
-
-            aggregator.TryGetMetrics(out AggregationMetrics coreMetrics);
-            double totalSessionMs = coreMetrics.PayloadWallMs + responseGenerationMs;
-
-            var metricsLine = new AggregateMetricsLine(new AggregateResponseMetrics(
-                correlationId,
-                coreMetrics.RecordsProcessed,
-                coreMetrics.UniqueStations,
-                payloadDeliveryMs,
-                coreMetrics.PayloadWallMs,
-                coreMetrics.ParseAndAccumulateMs,
-                coreMetrics.AvgRecordNs,
-                responseGenerationMs,
-                totalSessionMs,
-                responseHandlingMs,
-                totalRequestMs));
-
-            WriteMetricsJsonLine(httpContext.Response.BodyWriter, metricsLine);
-        }
+        AggregateResponseMetrics? emittedMetrics = timing.Enabled
+            ? WriteTrailingMetrics(httpContext, services.ResultWriter, aggregator, correlationId, timing, responseStartTicks)
+            : null;
 
         await httpContext.Response.BodyWriter.CompleteAsync().ConfigureAwait(false);
 
         WsasServiceLogMessages.AggregationCompleted(
-            logger,
+            services.Logger,
             correlationId,
             aggregationResult.LinesProcessed,
             aggregationResult.UniqueStations);
 
-        if (includeResponseMetrics)
+        if (emittedMetrics is not null)
         {
             WsasServiceLogMessages.RequestTimingMetrics(
-                logger,
+                services.Logger,
                 correlationId,
-                payloadDeliveryMs,
-                responseHandlingMs,
-                totalRequestMs);
+                emittedMetrics.PayloadDeliveryMs,
+                emittedMetrics.ResponseHandlingMs,
+                emittedMetrics.TotalRequestMs);
         }
     }
 
-    private static void WriteMetricsJsonLine(PipeWriter bodyWriter, AggregateMetricsLine metricsLine)
+    private static AggregateResponseMetrics WriteTrailingMetrics(
+        HttpContext httpContext,
+        JsonlResultWriter resultWriter,
+        IWeatherAggregator aggregator,
+        string correlationId,
+        RequestTimingContext timing,
+        long responseStartTicks)
     {
-        using (var jsonWriter = new Utf8JsonWriter(bodyWriter))
-        {
-            JsonSerializer.Serialize(
-                jsonWriter,
-                metricsLine,
-                WsasServiceJsonContext.Default.AggregateMetricsLine);
-        }
+        long responseWrittenTicks = Stopwatch.GetTimestamp();
+        double responseGenerationMs = Stopwatch.GetElapsedTime(responseStartTicks, responseWrittenTicks).TotalMilliseconds;
+        double payloadDeliveryMs = Stopwatch.GetElapsedTime(timing.RequestStartTicks, timing.PayloadDeliveredTicks).TotalMilliseconds;
+        double responseHandlingMs = Stopwatch.GetElapsedTime(timing.PayloadDeliveredTicks, responseWrittenTicks).TotalMilliseconds;
+        double totalRequestMs = Stopwatch.GetElapsedTime(timing.RequestStartTicks, responseWrittenTicks).TotalMilliseconds;
 
-        Span<byte> newline = bodyWriter.GetSpan(1);
-        newline[0] = (byte)'\n';
-        bodyWriter.Advance(1);
+        aggregator.TryGetMetrics(out AggregationMetrics coreMetrics);
+        double totalSessionMs = coreMetrics.PayloadWallMs + responseGenerationMs;
+
+        var metrics = new AggregateResponseMetrics(
+            correlationId,
+            coreMetrics.RecordsProcessed,
+            coreMetrics.UniqueStations,
+            payloadDeliveryMs,
+            coreMetrics.PayloadWallMs,
+            coreMetrics.ParseAndAccumulateMs,
+            coreMetrics.AvgRecordNs,
+            responseGenerationMs,
+            totalSessionMs,
+            responseHandlingMs,
+            totalRequestMs);
+
+        resultWriter.WriteMetricsLine(httpContext.Response.BodyWriter, new AggregateMetricsLine(metrics));
+        return metrics;
     }
 
     private static Task FailWithAggregationErrorAsync(
@@ -243,48 +245,6 @@ internal static class WeatherAggregationEndpoints
             error.LineNumber,
             error.Message);
 
-        return WriteErrorAsync(httpContext, error, correlationId, cancellationToken);
-    }
-
-    private static Task WriteErrorAsync(
-        HttpContext httpContext,
-        AggregationError error,
-        string correlationId,
-        CancellationToken cancellationToken)
-    {
-        if (httpContext.Response.HasStarted)
-            return Task.CompletedTask;
-
-        ProblemDetails problem = WsasErrorHttpMapper.ToProblemDetails(
-            error,
-            httpContext.Request.Path.Value,
-            correlationId);
-
-        int statusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
-        if (statusCode == StatusCodes.Status413PayloadTooLarge)
-        {
-            httpContext.Response.Headers.Connection = "close";
-        }
-
-        return WriteProblemDetailsAsync(httpContext, statusCode, problem, cancellationToken);
-    }
-
-    private static async Task WriteProblemDetailsAsync(
-        HttpContext httpContext,
-        int statusCode,
-        ProblemDetails problem,
-        CancellationToken cancellationToken)
-    {
-        if (httpContext.Response.HasStarted)
-            return;
-
-        httpContext.Response.StatusCode = statusCode;
-        httpContext.Response.ContentType = ProblemContentType;
-
-        await JsonSerializer.SerializeAsync(
-            httpContext.Response.Body,
-            problem,
-            WsasServiceJsonContext.Default.ProblemDetails,
-            cancellationToken).ConfigureAwait(false);
+        return WsasErrorHttpMapper.WriteAggregationErrorAsync(httpContext, error, correlationId, cancellationToken);
     }
 }

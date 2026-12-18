@@ -3,6 +3,10 @@ using Microsoft.Extensions.Options;
 
 namespace WSAS.Service.Options;
 
+/// <summary>
+/// Trims leading and trailing whitespace (such as secret-file newlines) from bound <see cref="WsasAuthenticationOptions"/> values
+/// before startup validation runs.
+/// </summary>
 [SuppressMessage("ReSharper", "ConditionalAccessQualifierIsNonNullableAccordingToAPIContract")]
 internal sealed class WsasAuthenticationOptionsPostConfigure : IPostConfigureOptions<WsasAuthenticationOptions>
 {

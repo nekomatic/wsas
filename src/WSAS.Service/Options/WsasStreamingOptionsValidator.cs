@@ -11,42 +11,42 @@ internal sealed class WsasStreamingOptionsValidator : IValidateOptions<WsasStrea
     {
         if (options.MaxRequestBodyBytes <= 0)
         {
-            return ValidateOptionsResult.Fail(
-                $"{WsasStreamingOptions.SectionName}:MaxRequestBodyBytes must be greater than 0 (actual: {options.MaxRequestBodyBytes}).");
+            return Fail("MaxRequestBodyBytes", "must be greater than 0", options.MaxRequestBodyBytes);
         }
 
         if (double.IsNaN(options.MinRequestBodyBytesPerSecond) ||
             double.IsInfinity(options.MinRequestBodyBytesPerSecond) ||
             options.MinRequestBodyBytesPerSecond <= 0)
         {
-            return ValidateOptionsResult.Fail(
-                $"{WsasStreamingOptions.SectionName}:MinRequestBodyBytesPerSecond must be a finite number greater than 0 (actual: {options.MinRequestBodyBytesPerSecond}).");
+            return Fail("MinRequestBodyBytesPerSecond", "must be a finite number greater than 0", options.MinRequestBodyBytesPerSecond);
         }
 
         if (options.MinRequestBodyGracePeriodSeconds < WsasStreamingOptions.MinGracePeriodSeconds)
         {
-            return ValidateOptionsResult.Fail(
-                $"{WsasStreamingOptions.SectionName}:MinRequestBodyGracePeriodSeconds must be at least {WsasStreamingOptions.MinGracePeriodSeconds} seconds (actual: {options.MinRequestBodyGracePeriodSeconds}).");
+            return Fail(
+                "MinRequestBodyGracePeriodSeconds",
+                $"must be at least {WsasStreamingOptions.MinGracePeriodSeconds} seconds",
+                options.MinRequestBodyGracePeriodSeconds);
         }
 
         if (options.RequestHeadersTimeoutSeconds <= 0)
         {
-            return ValidateOptionsResult.Fail(
-                $"{WsasStreamingOptions.SectionName}:RequestHeadersTimeoutSeconds must be greater than 0 (actual: {options.RequestHeadersTimeoutSeconds}).");
+            return Fail("RequestHeadersTimeoutSeconds", "must be greater than 0", options.RequestHeadersTimeoutSeconds);
         }
 
         if (options.KeepAliveTimeoutSeconds <= 0)
         {
-            return ValidateOptionsResult.Fail(
-                $"{WsasStreamingOptions.SectionName}:KeepAliveTimeoutSeconds must be greater than 0 (actual: {options.KeepAliveTimeoutSeconds}).");
+            return Fail("KeepAliveTimeoutSeconds", "must be greater than 0", options.KeepAliveTimeoutSeconds);
         }
 
         if (options.ShutdownTimeoutSeconds <= 0)
         {
-            return ValidateOptionsResult.Fail(
-                $"{WsasStreamingOptions.SectionName}:ShutdownTimeoutSeconds must be greater than 0 (actual: {options.ShutdownTimeoutSeconds}).");
+            return Fail("ShutdownTimeoutSeconds", "must be greater than 0", options.ShutdownTimeoutSeconds);
         }
 
         return ValidateOptionsResult.Success;
     }
+
+    private static ValidateOptionsResult Fail(string key, string expectation, object actual)
+        => ValidateOptionsResult.Fail($"{WsasStreamingOptions.SectionName}:{key} {expectation} (actual: {actual}).");
 }

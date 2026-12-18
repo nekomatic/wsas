@@ -1,24 +1,31 @@
-using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using WSAS.Service.Auth;
+using WSAS.Service.Configuration;
 using WSAS.Service.Logging;
-using WSAS.Service.Serialization;
+using WSAS.Service.Mapping;
 
 namespace WSAS.Service.Middleware;
 
+/// <summary>
+/// Authenticates every incoming HTTP request via <see cref="ApiKeyValidator"/> before any endpoint
+/// reads from the request body stream.
+/// </summary>
+/// <remarks>
+/// <see cref="InvokeAsync"/> intentionally omits the <c>async</c> modifier and tail-returns the downstream
+/// <see cref="Task"/> directly. Validation is purely synchronous, no <c>using</c>/<c>try</c>/<c>AsyncLocal</c>
+/// scopes are held across awaits, and avoiding an <c>AsyncTaskMethodBuilder</c> state machine eliminates
+/// per-request overhead while preserving constant-time key verification and early 401 rejection.
+/// </remarks>
 internal sealed class ApiKeyAuthenticationMiddleware(
     RequestDelegate next,
     ApiKeyValidator validator,
     ILogger<ApiKeyAuthenticationMiddleware> logger)
 {
-    private const string ProblemContentType = "application/problem+json; charset=utf-8";
-
-    public async Task InvokeAsync(HttpContext context)
+    public Task InvokeAsync(HttpContext context)
     {
         if (validator.IsValid(context.Request, out string failureReason))
         {
-            await next(context).ConfigureAwait(false);
-            return;
+            return next(context);
         }
 
         WsasServiceLogMessages.UnauthorizedRequest(
@@ -28,25 +35,21 @@ internal sealed class ApiKeyAuthenticationMiddleware(
             context.TraceIdentifier,
             failureReason);
 
-        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        context.Response.Headers.WWWAuthenticate = "ApiKey";
-        context.Response.Headers.Connection = "close";
-        context.Response.ContentType = ProblemContentType;
+        // Advertise ApiKey challenge and close the connection so unauthorized multi-GB uploads abort immediately.
+        context.Response.Headers.WWWAuthenticate = WsasServiceConstants.ApiKeyAuthScheme;
+        context.Response.Headers.Connection = WsasServiceConstants.ConnectionClose;
 
-        // ReSharper disable once UseObjectOrCollectionInitializer
-        ProblemDetails problem = new()
-        {
-            Status = StatusCodes.Status401Unauthorized,
-            Title = "Unauthorized",
-            Detail = failureReason,
-            Instance = context.Request.Path.Value,
-        };
-        problem.Extensions["correlationId"] = context.TraceIdentifier;
+        ProblemDetails problem = WsasErrorHttpMapper.CreateProblemDetails(
+            StatusCodes.Status401Unauthorized,
+            WsasServiceConstants.UnauthorizedTitle,
+            failureReason,
+            context.Request.Path.Value,
+            context.TraceIdentifier);
 
-        await JsonSerializer.SerializeAsync(
-            context.Response.Body,
+        return WsasErrorHttpMapper.WriteProblemDetailsAsync(
+            context,
+            StatusCodes.Status401Unauthorized,
             problem,
-            WsasServiceJsonContext.Default.ProblemDetails,
-            context.RequestAborted).ConfigureAwait(false);
+            context.RequestAborted);
     }
 }

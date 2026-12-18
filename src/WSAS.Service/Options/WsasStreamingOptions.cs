@@ -3,22 +3,34 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 namespace WSAS.Service.Options;
 
 /// <summary>
-/// Configurable Kestrel streaming and timeout limits bound from the "Wsas:Streaming" section.
+/// Configurable Kestrel streaming and timeout limits bound from the <c>Wsas:Streaming</c> section.
 /// </summary>
 internal sealed class WsasStreamingOptions
 {
+    /// <summary>Configuration section name for Kestrel streaming and timeout limits.</summary>
     public const string SectionName = "Wsas:Streaming";
 
-    // 200 GB exceeds the worst-case ~143 GB size of 1,000,000,000 compact JSONL lines while bounding total payload size.
+    /// <summary>Default maximum request body size in bytes (200 GB exceeds worst-case 1B compact JSONL lines ~143 GB).</summary>
     public const long DefaultMaxRequestBodyBytes = 200_000_000_000L;
+
+    /// <summary>Default minimum sustained request body upload rate in bytes per second.</summary>
     public const double DefaultMinRequestBodyBytesPerSecond = 1_024d;
+
+    /// <summary>Default grace period in seconds before enforcing <see cref="MinRequestBodyBytesPerSecond"/>.</summary>
     public const int DefaultMinRequestBodyGracePeriodSeconds = 30;
+
+    /// <summary>Default timeout in seconds for receiving HTTP request headers.</summary>
     public const int DefaultRequestHeadersTimeoutSeconds = 30;
+
+    /// <summary>Default HTTP keep-alive idle timeout in seconds.</summary>
     public const int DefaultKeepAliveTimeoutSeconds = 130;
+
+    /// <summary>Default graceful host shutdown drain timeout in seconds.</summary>
     public const int DefaultShutdownTimeoutSeconds = 120;
+
+    /// <summary>Minimum allowed grace period in seconds for Kestrel's minimum request body data rate.</summary>
     public const int MinGracePeriodSeconds = 2;
 
-    // Expected max request body bytes ~145 GB + generous headroom, capped at 200 GB in appsettings.json.
     [ConfigurationKeyName("MaxRequestBodyBytes")]
     public long MaxRequestBodyBytes { get; set; } = DefaultMaxRequestBodyBytes;
 

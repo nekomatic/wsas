@@ -16,10 +16,12 @@ internal sealed class WsasCoreOptionsValidator : IValidateOptions<WsasCoreOption
             return ValidateOptionsResult.Fail(error);
         }
 
-        if (options.FlushBatchSize < 1 || options.FlushBatchSize > WsasCoreOptions.MaxAllowedFlushBatchSize)
+        if (options.FlushBatchSize < WsasCoreOptions.MinFlushBatchSize ||
+            options.FlushBatchSize > WsasCoreOptions.MaxAllowedFlushBatchSize)
         {
             return ValidateOptionsResult.Fail(
-                $"FlushBatchSize ({options.FlushBatchSize}) must be between 1 and {WsasCoreOptions.MaxAllowedFlushBatchSize}.");
+                $"FlushBatchSize ({options.FlushBatchSize}) must be between " +
+                $"{WsasCoreOptions.MinFlushBatchSize} and {WsasCoreOptions.MaxAllowedFlushBatchSize}.");
         }
 
         return ValidateOptionsResult.Success;

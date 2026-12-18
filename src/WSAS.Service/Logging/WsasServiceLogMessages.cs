@@ -2,6 +2,10 @@ using WSAS.Common.Errors;
 
 namespace WSAS.Service.Logging;
 
+/// <summary>
+/// Source-generated structured log messages for <c>WSAS.Service</c> (EventIds 2000-2015).
+/// Security invariant: configured and caller-supplied API keys must never be logged by any event.
+/// </summary>
 internal static partial class WsasServiceLogMessages
 {
     [LoggerMessage(
